@@ -17,11 +17,13 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 
 | Phase | State |
 |---|---|
-| 0. Foundation | Started |
-| 1. Trace | Not started |
+| 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
+| 1. Trace | Started. Opening plans and one-tap rooms work. Next are dragging edges, doors and windows, scale, saving and undo |
 | 2. Walk | Not started |
 | 3. Finish | Not started |
 | 4. Optional extras | Not started |
+
+All five [first build steps](#5-milestones-and-first-build-steps) are done.
 
 ## Decisions
 
