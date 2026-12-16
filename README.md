@@ -1,0 +1,53 @@
+# PlanFlow
+
+Turn a floor plan into a 3D house you can walk through. PlanFlow is free and open source, and your plan stays on your device.
+
+**[Open PlanFlow](https://felixparejapmdit.github.io/PlanFlow/)**
+
+This is an early version. Today it finds the rooms on a plan. The 3D house, the walk and the video come next.
+
+## What works now
+
+- Open a JPG or PNG plan, a photo of one, or one of four sample plans from 1921.
+- Tap once in a room, and PlanFlow finds the walls around it.
+- Approve each room, or remove it and tap another spot.
+- Install it on a phone or computer, and use it without a connection.
+
+The [full plan](docs/PLAN.md) covers what comes next and why.
+
+## How well one tap works
+
+| Test | Rooms fully right | Edges right |
+|---|---|---|
+| The four sample plans, 29 rooms | 83% | 93% |
+| 400 clean plans it had never seen, 1,409 rectangular rooms | 74% | 92% |
+
+The sample plans were also used to tune the room finder, so the second row is the fairer one. Colour plans and real phone photos haven't been measured yet.
+
+## Privacy
+
+PlanFlow has no server, account or tracking. A browser security rule stops the app from contacting any other site, and a test checks it on every change.
+
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org) 22.12 or newer, or 24.
+
+```
+npm install
+npm run dev
+```
+
+Then open the address it prints.
+
+| Command | What it does |
+|---|---|
+| `npm test` | Scores the room finder on the sample plans |
+| `npm run build` | Checks the types and builds the site into `dist` |
+| `npx playwright install chromium webkit` | Downloads the two test browsers, needed once |
+| `npm run test:browser` | Builds the site and tests it in the Chrome and Safari engines |
+
+Pushing to `main` runs all of these, then publishes the site.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The font and the sample plans are credited in [docs/ASSETS.md](docs/ASSETS.md).
