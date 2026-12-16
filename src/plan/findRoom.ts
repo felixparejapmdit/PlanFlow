@@ -1,8 +1,16 @@
 // Finds the room around a tap on a floor plan, without AI. A box grows from the tap until each side meets a wall.
 // The numbers were tuned on real 1921 plans and checked on 400 plans from a public data set: see docs/PLAN.md.
 
-/** Left, top, right and bottom of a room's inner faces, in picture pixels. */
+/** Left, top, right and bottom of a room's inner faces, in whole picture pixels. Sides are numbered in this order. */
 export type Box = [left: number, top: number, right: number, bottom: number]
+
+/** A drawn line that one side of a room could rest against. */
+export interface Line {
+  at: number
+  isWall: boolean
+}
+
+const wallThickness = 2.5 // a wall is at least this many times thicker than the drawing's ordinary lines
 
 /** Counts the marked pixels on one row or column between two positions. */
 type Count = (line: number, from: number, to: number) => number
@@ -114,7 +122,7 @@ export function preparePlan(gray: ArrayLike<number>, width: number, height: numb
 
   const rows = totals(height, width, inkInRow)
   const columns = totals(width, height, inkInColumn)
-  const isWall = (i: number) => Math.min(across[i], down[i]) >= 2.5 * thin
+  const isWall = (i: number) => Math.min(across[i], down[i]) >= wallThickness * thin
   const reach = Math.max(5, Math.floor(size / 170) | 1) >> 1 // lines this close count as one, which forgives a slight tilt
 
   /** Ink near each line, with the doorways between two ends of a thick wall filled in. */
@@ -150,7 +158,54 @@ export function preparePlan(gray: ArrayLike<number>, width: number, height: numb
 
 export type PreparedPlan = ReturnType<typeof preparePlan>
 
-/** The room around a tap, or null when there are no walls around it. Sides are numbered as in Box: odd ones lie flat. */
+/** How much of one side of a box is drawn when that side sits at the given position. Odd sides lie flat. */
+function drawn({ width, height, size }: PreparedPlan, box: Box, side: number, at: number, [row, column]: [Count, Count]) {
+  const flat = side % 2 === 1
+  const [lines, length] = flat ? [height, width] : [width, height]
+  const extra = Math.floor(size / 38) // look a little past the corners
+  const from = Math.max(0, box[flat ? 0 : 1] - extra)
+  const to = Math.min(length, box[flat ? 2 : 3] + extra)
+  const count = (flat ? row : column)(Math.min(Math.max(at, 0), lines - 1), from, to)
+  return { count, share: count / Math.max(1, to - from) }
+}
+
+/** The lines that run along one side, looking outward from a position. The gap is the distance to the near face. */
+function linesAlong(plan: PreparedPlan, box: Box, side: number, start: number, look: number, counts: [Count, Count]) {
+  const lines: { gap: number; thick: number }[] = []
+  for (let gap = 0, since = -1; gap <= look; gap++) {
+    const solid = gap < look && drawn(plan, box, side, start + (side < 2 ? -gap : gap), counts).share >= 0.5
+    if (solid && since < 0) since = gap
+    if (!solid && since >= 0) {
+      lines.push({ gap: since, thick: gap - since })
+      since = -1
+    }
+  }
+  return lines
+}
+
+/** Every line that one side of a box could rest against. */
+export function findLines(plan: PreparedPlan, box: Box, side: number): Line[] {
+  const start = box[(side + 2) % 4]
+  const look = side < 2 ? start : (side % 2 ? plan.height : plan.width) - start
+  const sharp = linesAlong(plan, box, side, start, look, [plan.rows, plan.columns])
+  // Tilted lines and walls with a doorway only show up in the looser count.
+  const loose = linesAlong(plan, box, side, start, look, [plan.closedRows, plan.closedColumns])
+    .filter(({ gap, thick }) => !sharp.some((line) => line.gap >= gap && line.gap <= gap + thick))
+    .map(({ gap, thick }) => ({ gap: gap + plan.reach, thick: thick - 2 * plan.reach }))
+  return [...sharp, ...loose].map(({ gap, thick }) => ({
+    at: start + (side < 2 ? -gap : gap),
+    isWall: thick >= wallThickness * plan.thin,
+  }))
+}
+
+/** Where a dragged edge comes to rest: on the nearest wall within reach, else on the nearest line, else where it is. */
+export function snap(lines: Line[], at: number, reach: number): number {
+  const near = lines.filter((line) => Math.abs(line.at - at) < reach)
+  const walls = near.filter((line) => line.isWall)
+  return (walls.length ? walls : near).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0]?.at ?? at
+}
+
+/** The room around a tap, or null when there are no walls around it. */
 export function findRoom(plan: PreparedPlan, x: number, y: number): Box | null {
   const { width, height, size } = plan
   const start = Math.floor(size / 100)
@@ -161,23 +216,12 @@ export function findRoom(plan: PreparedPlan, x: number, y: number): Box | null {
     Math.min(height - 1, Math.round(y) + start),
   ]
 
-  /** How much of one side is drawn when that side sits at the given position. */
-  const drawn = (side: number, at: number, [row, column]: [Count, Count]) => {
-    const flat = side % 2 === 1
-    const [lines, length] = flat ? [height, width] : [width, height]
-    const extra = Math.floor(size / 38) // look a little past the corners
-    const from = Math.max(0, box[flat ? 0 : 1] - extra)
-    const to = Math.min(length, box[flat ? 2 : 3] + extra)
-    const count = (flat ? row : column)(Math.min(Math.max(at, 0), lines - 1), from, to)
-    return { count, share: count / Math.max(1, to - from) }
-  }
-
   const growing = new Set([0, 1, 2, 3])
   let openSides = 0
   while (growing.size > 0) {
     for (const side of growing) {
       const next = box[side] + (side < 2 ? -1 : 1)
-      const { count, share } = drawn(side, next, [plan.closedRows, plan.closedColumns])
+      const { count, share } = drawn(plan, box, side, next, [plan.closedRows, plan.closedColumns])
       if (next <= 2 || next >= (side % 2 ? height : width) - 3) {
         openSides++ // ran off the picture without meeting a wall
         growing.delete(side)
@@ -188,23 +232,13 @@ export function findRoom(plan: PreparedPlan, x: number, y: number): Box | null {
 
   // Each side stopped just short of a line. Move it onto the line, or past a thin border to a heavier wall close behind.
   for (let side = 0; side < 4; side++) {
-    const outward = side < 2 ? -1 : 1
-    const lines: { gap: number; thick: number }[] = []
-    const look = Math.floor(size / 17)
-    for (let gap = 0, since = -1; gap <= look; gap++) {
-      const solid = gap < look && drawn(side, box[side] + outward * gap, [plan.rows, plan.columns]).share >= 0.5
-      if (solid && since < 0) since = gap
-      if (!solid && since >= 0) {
-        lines.push({ gap: since, thick: gap - since })
-        since = -1
-      }
-    }
+    const lines = linesAlong(plan, box, side, box[side], Math.floor(size / 17), [plan.rows, plan.columns])
     let wall = lines[0]
     if (wall && wall.thick <= 2.2 * plan.thin) {
       const heavy = 3 * Math.max(wall.thick, plan.thin)
       wall = lines.find((line) => line.thick >= heavy) ?? wall
     }
-    box[side] += outward * (wall ? wall.gap : plan.reach)
+    box[side] += (side < 2 ? -1 : 1) * (wall ? wall.gap : plan.reach)
   }
   const smallest = Math.min(box[2] - box[0], box[3] - box[1])
   return openSides > 1 || smallest < size / 34 ? null : box

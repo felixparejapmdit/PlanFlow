@@ -10,7 +10,8 @@ This is an early version. Today it finds the rooms on a plan. The 3D house, the 
 
 - Open a JPG or PNG plan, a photo of one, or one of four sample plans from 1921.
 - Tap once in a room, and PlanFlow finds the walls around it.
-- Approve each room, or remove it and tap another spot.
+- Drag an edge that is off its wall. It snaps to the nearest wall, and the arrow keys work too.
+- Close the page and come back later. Plans and rooms are saved on your device as you go.
 - Install it on a phone or computer, and use it without a connection.
 
 The [full plan](docs/PLAN.md) covers what comes next and why.
@@ -27,6 +28,8 @@ The sample plans were also used to tune the room finder, so the second row is th
 ## Privacy
 
 PlanFlow has no server, account or tracking. A browser security rule stops the app from contacting any other site, and a test checks it on every change.
+
+Your plans and rooms are kept in your browser's storage, on your device only. The X next to a plan deletes it. Safari [clears saved work](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) after seven days of use without a visit, unless PlanFlow is on your Home Screen.
 
 ## Run it on your computer
 

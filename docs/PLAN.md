@@ -18,7 +18,7 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 | Phase | State |
 |---|---|
 | 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
-| 1. Trace | Started. Opening plans and one-tap rooms work. Next are dragging edges, doors and windows, scale, saving and undo |
+| 1. Trace | Started. Opening plans, one-tap rooms, dragging edges and saving work. Next are doors and windows, scale, crop and undo |
 | 2. Walk | Not started |
 | 3. Finish | Not started |
 | 4. Optional extras | Not started |
@@ -49,6 +49,7 @@ These checks used throwaway scripts on one Windows laptop with a mid-range graph
 | How long does a realistic 20-second Blender video take? | About 13 minutes at 720 × 1280, or 56 at 1080 × 1920 |
 | Can simple rules read walls automatically? | No. They failed on plans with hatched walls |
 | Can one tap find a room? | Mostly. On 400 unseen clean plans, 92% of edges were right, and 74% of rectangular rooms were fully right |
+| Does a dragged edge land on its wall? | 96% of the time when dropped within 10 screen pixels, if it prefers walls to thin lines. Snapping to the nearest line of any kind managed 71% on a phone |
 | Can the app tell which edges it got wrong? | No. Neither a weak line nor several starting points gave a reliable warning |
 | Can room outlines alone make the 3D house? | Yes. 15 rooms and 22 openings from a 1921 scan became a clean model |
 
@@ -175,7 +176,7 @@ Blender script on the user's computer
 | 3D | three.js directly | One scene builder feeds the view, the video and the 3D file |
 | Walls | polygon-clipping | Cuts rooms and openings out of the house outline |
 | Video | [Mediabunny](https://github.com/Vanilagy/mediabunny) | Writes MP4 with the browser's own encoder |
-| Storage | IndexedDB through idb | Keeps projects available offline |
+| Storage | IndexedDB, without a library | Keeps projects available offline, and needs only one small function |
 | Install and offline | vite-plugin-pwa | Standard setup is enough |
 | Furniture | Kenney Furniture Kit | [Public domain](https://github.com/laanlabs/openPlan3D/blob/HEAD/static/models/furniture-kit-License.txt), with small files |
 | Realistic output | Blender 4.5 script | Reads the one exported 3D file |

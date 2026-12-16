@@ -12,7 +12,7 @@ export function UpdateNotice() {
     <div role="status" className="notice">
       {needsReload ? (
         <p>
-          A new version is ready. Reloading clears the rooms you tapped.
+          A new version is ready.
           <button type="button" className="button" onClick={() => updateServiceWorker(true)}>
             Reload
           </button>

@@ -1,17 +1,22 @@
-import { samples } from '../plan/samples.ts'
-import type { Source } from './App.tsx'
+import type { Project } from '../layout/project.ts'
 import { Icon } from './Icon.tsx'
 
 interface Props {
-  source: Source
-  own?: Source
+  projects: Project[]
+  openId?: string
   ready: boolean
-  onChoose: (source: Source) => void
+  onChoose: (id: string) => void
   onAdd: (file: File) => void
+  onRemove: (project: Project) => void
   onNext: () => void
 }
 
-export function PlanStep({ source, own, ready, onChoose, onAdd, onNext }: Props) {
+export function PlanStep({ projects, openId, ready, onChoose, onAdd, onRemove, onNext }: Props) {
+  const isOwn = ({ picture }: Project) => typeof picture !== 'string'
+  const groups: [string, Project[]][] = [
+    ['Your plans', projects.filter(isOwn)],
+    ['Or try a plan from 1921', projects.filter((one) => !isOwn(one))],
+  ]
   return (
     <section className="panel">
       <h1>Start with a floor plan</h1>
@@ -32,16 +37,28 @@ export function PlanStep({ source, own, ready, onChoose, onAdd, onNext }: Props)
         />
       </label>
 
-      <fieldset className="plans">
-        <legend>{own ? 'Choose a plan' : 'Or try a plan from 1921'}</legend>
-        {[...(own ? [own] : []), ...samples].map((choice) => (
-          <label key={choice === own ? 'own' : choice.name}>
-            <input type="radio" name="plan" checked={source === choice} onChange={() => onChoose(choice)} />
-            <span>{choice.name}</span>
-            <Icon name="check" />
-          </label>
-        ))}
-      </fieldset>
+      {groups.map(
+        ([title, plans]) =>
+          plans.length > 0 && (
+            <fieldset key={title} className="plans">
+              <legend>{title}</legend>
+              {plans.map((one) => (
+                <div key={one.id}>
+                  <label>
+                    <input type="radio" name="plan" checked={openId === one.id} onChange={() => onChoose(one.id)} />
+                    <span>{one.name}</span>
+                    <Icon name="check" />
+                  </label>
+                  {isOwn(one) && (
+                    <button type="button" className="quiet" onClick={() => onRemove(one)} aria-label={`Remove ${one.name}`}>
+                      <Icon name="remove" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </fieldset>
+          ),
+      )}
 
       <button type="button" className="button main" disabled={!ready} onClick={onNext}>
         Check the rooms

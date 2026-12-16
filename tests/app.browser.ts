@@ -1,11 +1,38 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
-/** Taps the plan at a spot given as a share of its width and height. */
-async function tapPlan(page: Page, across: number, down: number) {
-  const plan = page.getByRole('application')
-  const { width, height } = (await plan.boundingBox())!
-  await plan.click({ position: { x: width * across, y: height * down } })
+/** A spot on the plan, given as a share of its width and height. */
+async function spot(page: Page, across: number, down: number): Promise<[number, number]> {
+  const { x, y, width, height } = (await page.getByRole('application').boundingBox())!
+  return [x + width * across, y + height * down]
 }
+
+async function tapPlan(page: Page, across: number, down: number) {
+  await page.mouse.click(...(await spot(page, across, down)))
+}
+
+/** Saving takes a few hundredths of a second, so a test waits for it before it reloads the page. */
+async function reloadOnceSaved(page: Page, roomsSaved: number) {
+  const saved = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((done) => {
+          const opening = indexedDB.open('planflow')
+          opening.onsuccess = () => {
+            const all = opening.result.transaction('projects').objectStore('projects').getAll()
+            all.onsuccess = () => {
+              opening.result.close()
+              done(all.result.reduce((sum, { rooms }) => sum + rooms.length, 0))
+            }
+          }
+        }),
+    )
+  await expect.poll(saved).toBe(roomsSaved)
+  await page.reload()
+}
+
+/** How far across or down the plan an edge of room 1 is, in percent. */
+const edge = (page: Page, side: string) => page.getByRole('slider', { name: `Room 1, ${side} edge` })
+const position = async (slider: Locator) => Number(await slider.getAttribute('aria-valuenow'))
 
 test('a tap finds a room, and the user approves or removes it', async ({ page }) => {
   await page.goto('.')
@@ -15,7 +42,7 @@ test('a tap finds a room, and the user approves or removes it', async ({ page })
   await expect(page.getByRole('heading', { name: '1 room, 1 to check' })).toBeVisible()
 
   await tapPlan(page, 0.14, 0.35)
-  await expect(page.getByText('That is room 1 again')).toBeVisible()
+  await expect(page.getByText('Room 1 selected')).toBeVisible()
 
   await page.getByRole('checkbox', { name: 'Edges right for room 1' }).check()
   await expect(page.getByRole('heading', { name: '1 room, all checked' })).toBeVisible()
@@ -37,6 +64,37 @@ test('two quick taps become two rooms', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Edges right for room 2' })).toBeVisible()
 })
 
+test('a wrong edge is dragged onto its wall, and stays there after a reload', async ({ page }) => {
+  await page.goto('.')
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.3, 0.3) // low in the bath, where the finder stops at a line inside the room
+  expect(await position(edge(page, 'top'))).toBeCloseTo(25, 0)
+  const approved = page.getByRole('checkbox', { name: 'Edges right for room 1' })
+  await approved.check()
+
+  await page.mouse.move(...(await spot(page, 0.32, 0.251)))
+  await page.mouse.down()
+  await page.mouse.move(...(await spot(page, 0.32, 0.118)), { steps: 5 })
+  await page.mouse.up()
+  expect(await position(edge(page, 'top'))).toBeCloseTo(11, 0)
+  await expect(approved).not.toBeChecked()
+
+  await reloadOnceSaved(page, 1)
+  await expect(page.getByRole('heading', { name: '1 room, 1 to check' })).toBeVisible()
+  await tapPlan(page, 0.32, 0.15)
+  await expect(page.getByText('Room 1 selected')).toBeVisible()
+  expect(await position(edge(page, 'top'))).toBeCloseTo(11, 0)
+})
+
+test('a tap beside an edge still finds the next room', async ({ page }) => {
+  await page.goto('.')
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.463, 0.383)
+  await expect(edge(page, 'left')).toBeVisible()
+  await tapPlan(page, 0.32, 0.209)
+  await expect(page.getByRole('heading', { name: '2 rooms, 2 to check' })).toBeVisible()
+})
+
 test('rooms can be found with the keyboard alone', async ({ page }) => {
   await page.goto('.')
   await page.getByRole('button', { name: 'Check the rooms' }).click()
@@ -45,6 +103,13 @@ test('rooms can be found with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('Shift+ArrowUp')
   await page.keyboard.press('Enter')
   await expect(page.getByText('Room 1 found')).toBeVisible()
+
+  await edge(page, 'left').focus()
+  const before = await position(edge(page, 'left'))
+  await page.keyboard.press('Shift+ArrowRight')
+  expect(await position(edge(page, 'left'))).toBeGreaterThan(before + 1)
+  await page.keyboard.press('ArrowUp') // the left edge can't go up, so this does nothing
+  expect(await position(edge(page, 'left'))).toBeLessThan(before + 3)
 })
 
 test("a user's own plan opens, and nothing leaves the device", async ({ page, baseURL }) => {
@@ -80,6 +145,51 @@ test('switching plans keeps the rooms already tapped', async ({ page }) => {
   await page.getByText('Three-bedroom bungalow').click()
   await page.getByRole('button', { name: 'Check the rooms' }).click()
   await expect(page.getByRole('heading', { name: '1 room, 1 to check' })).toBeVisible()
+})
+
+test("a user's own plan is still there after a reload, until they remove it", async ({ page }) => {
+  await page.goto('.')
+  await page.getByLabel('Add your own plan').setInputFiles('public/samples/gordon-two-bedrooms.jpg')
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.213, 0.252)
+  await expect(page.getByText('Room 1 found')).toBeVisible()
+
+  await reloadOnceSaved(page, 1)
+  await expect(page.getByRole('heading', { name: '1 room, 1 to check' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Floor plan: gordon-two-bedrooms' })).toBeVisible()
+  await page.getByRole('button', { name: 'Plan', exact: true }).click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Remove gordon-two-bedrooms' }).click()
+  await expect(page.getByRole('radio', { name: 'Three-bedroom bungalow' })).toBeChecked()
+
+  await reloadOnceSaved(page, 0)
+  await expect(page.getByRole('radio', { name: 'Three-bedroom bungalow' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'gordon-two-bedrooms' })).toBeHidden()
+})
+
+test('the app keeps working, and says so, when the device is full', async ({ page }) => {
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (...entry) {
+      const request = put.apply(this, entry)
+      this.transaction.abort() // what a browser does when there's no space left
+      return request
+    }
+  })
+  await page.goto('.')
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.127, 0.278)
+  await expect(page.getByText('Room 1 found')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText("can't save on this device")
+})
+
+test('the app opens when the browser blocks its storage', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get: () => { throw new Error('blocked') } }))
+  await page.goto('.')
+  await expect(page.getByRole('alert')).toContainText("can't save on this device")
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.127, 0.278)
+  await expect(page.getByText('Room 1 found')).toBeVisible()
 })
 
 test('a file that is not a picture gets a clear message', async ({ page }) => {

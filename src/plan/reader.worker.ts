@@ -1,9 +1,12 @@
-import { findRoom, preparePlan, type PreparedPlan } from './findRoom.ts'
+import { findLines, findRoom, preparePlan, type Box, type PreparedPlan } from './findRoom.ts'
+
+/** A tap to find the room around, or one side of a room to find the lines for. */
+export type Question = [x: number, y: number] | { box: Box; side: number }
 
 let plan: PreparedPlan
 
-// The first message is the picture. Every later one is a tap, answered on its own port.
-self.onmessage = ({ data, ports }: MessageEvent<ImageData | [x: number, y: number]>) => {
+// The first message is the picture. Every later one is a question, answered on its own port.
+self.onmessage = ({ data, ports }: MessageEvent<ImageData | Question>) => {
   if (data instanceof ImageData) {
     const gray = new Uint8Array(data.width * data.height)
     for (let i = 0; i < gray.length; i++) {
@@ -11,6 +14,6 @@ self.onmessage = ({ data, ports }: MessageEvent<ImageData | [x: number, y: numbe
     }
     plan = preparePlan(gray, data.width, data.height)
   } else {
-    ports[0].postMessage(findRoom(plan, ...data))
+    ports[0].postMessage(Array.isArray(data) ? findRoom(plan, ...data) : findLines(plan, data.box, data.side))
   }
 }
