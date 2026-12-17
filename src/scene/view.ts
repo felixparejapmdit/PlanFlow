@@ -1,0 +1,451 @@
+import { ACESFilmicToneMapping, MathUtils, PCFShadowMap, PerspectiveCamera, Raycaster, Spherical, Vector2, Vector3, WebGLRenderer } from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { explorer, eyes, fps, nearest, turnTo, type Pose, type Walk } from '../path/route.ts'
+import { blockersOf, type Piece } from './furniture.ts'
+import { ceiling, isIn, type House } from './house.ts'
+import type { Light, Points } from './light.ts'
+import { shineOf, type Look } from './looks.ts'
+import { coverFurniture, readKit, type Kit } from './models.ts'
+import { buildStage, makeProps, makeShine, type Stage } from './stage.ts'
+import { coverHouse, floorOf } from './surfaces.ts'
+
+export interface Home {
+  house: House
+  furniture: Piece[][]
+}
+
+/** What the view is showing right now. */
+export interface Moment {
+  place: 'above' | 'inside'
+  playing: boolean
+  /** How far the guided walk is, also while the camera has left it. */
+  frame: number
+  pose?: Pose
+  /** The daylight is still being worked out. */
+  lighting: boolean
+}
+
+const usualTilt = -0.07
+const level = 1.2 // radians, as far as one can look up or down
+
+/** Wide pictures show a room best with a wide angle from side to side, tall ones from top to bottom. */
+export const angleOf = (aspect: number) => MathUtils.clamp(MathUtils.mapLinear(Math.log(aspect), Math.log(9 / 16), Math.log(16 / 9), 78, 58), 58, 78)
+
+/** Puts the camera where someone stands. */
+export function stand(camera: PerspectiveCamera, [x, z, angle]: Pose, tilt = usualTilt) {
+  camera.position.set(x, eyes, z)
+  camera.rotation.set(tilt, angle + Math.PI, 0, 'YXZ')
+}
+
+export const poseAt = ({ frames }: Walk, frame: number): Pose => {
+  const last = frames.length / 3 - 1
+  const i = Math.min(last, Math.floor(frame))
+  const next = Math.min(last, i + 1)
+  return [0, 1, 2].map((c) => frames[i * 3 + c] + (frames[next * 3 + c] - frames[i * 3 + c]) * (frame - i)) as Pose
+}
+
+export type View = ReturnType<typeof createView>
+
+/** The 3D view. It owns its canvas, and draws only when something has changed. Throws where 3D isn't possible. */
+export function createView() {
+  const renderer = new WebGLRenderer({ antialias: true, alpha: true })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
+  renderer.toneMapping = ACESFilmicToneMapping
+  renderer.toneMappingExposure = 0.85
+  const canvas = renderer.domElement
+  const camera = new PerspectiveCamera(45, 1, 0.05, 300)
+  const orbit = new OrbitControls(camera, canvas)
+  Object.assign(orbit, { enableDamping: true, enablePan: false, maxPolarAngle: 1.45, minDistance: 3 })
+  const props = makeProps(renderer)
+  const still = matchMedia('(prefers-reduced-motion: reduce)')
+
+  let home: Home | undefined
+  let picture: HTMLImageElement | undefined
+  let stage: Stage | undefined
+  let walk: Walk | undefined
+  let expected: number | undefined // the stop to go to when the walk has changed
+  let around: ReturnType<typeof explorer> | undefined
+  let tilt = usualTilt
+  let overview = new Vector3() // where the camera was before it went inside
+  let turned = false // the user has turned the house, so it isn't put back in the middle
+
+  let moment: Moment = { place: 'above', playing: false, frame: 0, lighting: false }
+  const listeners = new Set<() => void>()
+  const update = (part: Partial<Moment>) => {
+    moment = { ...moment, ...part }
+    for (const tell of listeners) tell()
+  }
+
+  // Drawing. One thing moves at a time, and every frame gives it the seconds since the last one.
+  let asked = 0
+  let last = 0
+  let act: ((passed: number) => boolean) | undefined
+  const keys = new Set<string>()
+  const redraw = () => {
+    asked ||= requestAnimationFrame(frame)
+  }
+  const begin = (next: typeof act) => {
+    act = next
+    last = 0
+    redraw()
+  }
+  function frame(now: number) {
+    asked = 0
+    const passed = last ? Math.min(0.1, (now - last) / 1000) : 0
+    last = now
+    if (act && !act(passed)) act = undefined
+    if (keys.size) stroll(passed)
+    if (moment.place === 'above' && !act) orbit.update()
+    draw()
+    if (act || keys.size) redraw()
+    else last = 0
+  }
+  function draw() {
+    if (!stage) return
+    stage.goInside(camera.position.y < ceiling)
+    renderer.render(stage.scene, camera)
+  }
+  orbit.addEventListener('change', redraw)
+
+  /** Moves something from 0 to 1, gently at both ends, or at once for people who prefer less motion. */
+  const glide = (seconds: number, move: (part: number) => void, done?: () => void) => {
+    let time = 0
+    const step = (passed: number) => {
+      time += still.matches ? seconds : passed
+      const part = Math.min(1, time / seconds)
+      move(part * part * (3 - 2 * part))
+      if (part < 1) return true
+      act = undefined
+      done?.()
+      return act !== undefined // what's done may have begun something new
+    }
+    begin(step)
+  }
+
+  const setAngle = (angle: number) => {
+    camera.fov = angle
+    camera.updateProjectionMatrix()
+  }
+  const put = (pose: Pose) => {
+    const angle = angleOf(camera.aspect)
+    if (camera.fov !== angle) setAngle(angle)
+    stand(camera, pose, tilt)
+    update({ pose })
+  }
+
+  /** The place above the house from which all of it is in sight. */
+  function outlook(turn = -0.35, down = 0.62) {
+    const { xs, zs } = home!.house
+    const from = new Vector3().setFromSphericalCoords(1, down, turn)
+    const right = new Vector3(0, 1, 0).cross(from).normalize()
+    const up = from.clone().cross(right)
+    const tall = Math.tan(MathUtils.degToRad(45 / 2)) * 0.88
+    let far = 0
+    for (const x of [xs[0] + 1, xs[xs.length - 1] - 1]) {
+      for (const y of [0, ceiling]) {
+        for (const z of [zs[0] + 1, zs[zs.length - 1] - 1]) {
+          const corner = new Vector3(x, y, z)
+          far = Math.max(far, corner.dot(from) + Math.max(Math.abs(corner.dot(up)) / tall, Math.abs(corner.dot(right)) / tall / camera.aspect))
+        }
+      }
+    }
+    orbit.maxDistance = far * 2
+    return from.multiplyScalar(far)
+  }
+  const lookDown = (from: Vector3) => {
+    camera.position.copy(from)
+    camera.lookAt(0, 0, 0)
+  }
+
+  const growTo = (height: number) => {
+    stage!.inside.scale.y = height
+    renderer.shadowMap.needsUpdate = true
+  }
+  /** The walls rise out of the plan. */
+  function rise() {
+    const [start, end] = [new Spherical().setFromVector3(outlook(0, 0.02)), new Spherical().setFromVector3(outlook())]
+    const at = new Spherical()
+    glide(1.8, (part) => {
+      growTo(Math.max(0.001, part))
+      for (const key of ['radius', 'phi', 'theta'] as const) at[key] = start[key] + (end[key] - start[key]) * part
+      lookDown(new Vector3().setFromSpherical(at))
+    })
+  }
+
+  /** Flies to another place and angle. */
+  function fly(seconds: number, aim: () => void, angle: number, done?: () => void) {
+    const from = { at: camera.position.clone(), facing: camera.quaternion.clone(), angle: camera.fov }
+    aim()
+    const to = { at: camera.position.clone(), facing: camera.quaternion.clone() }
+    glide(seconds, (part) => {
+      camera.position.lerpVectors(from.at, to.at, part)
+      camera.quaternion.slerpQuaternions(from.facing, to.facing, part)
+      setAngle(from.angle + (angle - from.angle) * part)
+    }, done)
+  }
+  function goTo(pose: Pose, done?: () => void) {
+    const near = moment.place === 'inside' && Math.hypot(camera.position.x - pose[0], camera.position.z - pose[1]) < 0.05
+    if (moment.place === 'above' && !act) overview = camera.position.clone()
+    if (stage?.inside.scale.y !== 1) growTo(1)
+    orbit.enabled = false
+    tilt = usualTilt
+    update({ place: 'inside', pose })
+    fly(near ? 0.4 : 1.2, () => stand(camera, pose), angleOf(camera.aspect), done)
+  }
+
+  /** Keeps walking along a line of points 5 cm apart. */
+  function follow(way: [number, number][]) {
+    let gone = 0
+    let angle = moment.pose![2]
+    const long = (way.length - 1) * 0.05
+    if (still.matches) return put([...way[way.length - 1], angle])
+    begin((passed) => {
+      gone = Math.min(long, gone + passed * 1.9)
+      const spot = way[Math.min(way.length - 1, Math.round(gone / 0.05))]
+      const ahead = way[Math.min(way.length - 1, Math.round(gone / 0.05) + 16)]
+      if (Math.hypot(ahead[0] - spot[0], ahead[1] - spot[1]) > 0.25) {
+        const goal = nearest(turnTo(spot, ahead), angle)
+        angle += MathUtils.clamp(goal - angle, -2.4 * passed, 2.4 * passed)
+      }
+      put([...spot, angle])
+      return gone < long
+    })
+  }
+
+  /** Walks and turns for as long as arrow keys are held. */
+  function stroll(passed: number) {
+    const way = (key: string, other: string) => (keys.has(key) ? 1 : 0) - (keys.has(other) ? 1 : 0)
+    if (moment.place === 'above') {
+      const at = new Spherical().setFromVector3(camera.position)
+      at.theta += way('ArrowRight', 'ArrowLeft') * passed * 1.5
+      at.phi = MathUtils.clamp(at.phi + way('ArrowDown', 'ArrowUp') * passed, 0.02, orbit.maxPolarAngle)
+      turned = true
+      return lookDown(new Vector3().setFromSpherical(at))
+    }
+    const [x, z, angle] = moment.pose!
+    const facing = angle + way('ArrowLeft', 'ArrowRight') * passed * 1.7
+    const step = way('ArrowUp', 'ArrowDown') * passed * 1.6
+    const [nx, nz] = [x + Math.sin(facing) * step, z + Math.cos(facing) * step]
+    // Someone who walks into a wall at an angle slides along it.
+    const spot = ([[nx, nz], [nx, z], [x, nz]] as [number, number][]).find((at) => around!.isFree(at)) ?? [x, z]
+    put([...spot, facing])
+  }
+
+  // Dragging and tapping.
+  const ray = new Raycaster()
+  let held: { x: number; y: number; moved: boolean } | undefined
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) {
+      held = undefined
+      return
+    }
+    held = { x: event.clientX, y: event.clientY, moved: false }
+    if (moment.place === 'inside') canvas.setPointerCapture(event.pointerId)
+  })
+  canvas.addEventListener('pointermove', (event) => {
+    if (!held || !event.isPrimary) return
+    const [dx, dy] = [event.clientX - held.x, event.clientY - held.y]
+    if (!held.moved && Math.hypot(dx, dy) < 6) return
+    if (moment.place === 'above') {
+      turned = held.moved = true
+      return
+    }
+    held = { x: event.clientX, y: event.clientY, moved: true }
+    stop()
+    const pixel = MathUtils.degToRad(camera.fov) / canvas.clientHeight
+    tilt = MathUtils.clamp(tilt + dy * pixel, -level, level)
+    const [x, z, angle] = moment.pose!
+    put([x, z, angle + dx * pixel])
+    redraw()
+  })
+  canvas.addEventListener('pointerup', (event) => {
+    if (held && !held.moved) tap(event)
+    held = undefined
+  })
+  canvas.addEventListener('pointercancel', () => (held = undefined))
+  canvas.addEventListener('keydown', (event) => {
+    if (!event.key.startsWith('Arrow') || event.ctrlKey || event.metaKey || event.altKey) return
+    event.preventDefault() // the page would scroll
+    if (!keys.size) stop()
+    keys.add(event.key)
+    redraw()
+  })
+  canvas.addEventListener('keyup', ({ key }) => keys.delete(key))
+  canvas.addEventListener('blur', () => keys.clear())
+
+  function tap({ clientX, clientY }: PointerEvent) {
+    if (!stage || !home) return
+    const { left, top, width, height } = canvas.getBoundingClientRect()
+    ray.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), camera)
+    const hit = ray.intersectObjects(stage.meshes, false)[0]?.point
+    if (!hit) return
+    if (moment.place === 'above') {
+      const room = home.house.spaces.findIndex(({ box }) => isIn(box, hit.x, hit.z))
+      if (room >= 0) goTo(around!.view(room))
+      return
+    }
+    stop()
+    const way = around!.way([moment.pose![0], moment.pose![1]], [hit.x, hit.z])
+    if (way && way.length > 2) follow(way)
+  }
+
+  function stop() {
+    act = undefined
+    if (moment.playing) update({ playing: false })
+  }
+  /** Shows one moment of the guided walk. */
+  function seek(frame: number) {
+    if (!walk?.frames.length) return
+    stop()
+    update({ frame })
+    if (moment.place === 'above') return goTo(poseAt(walk, frame))
+    tilt = usualTilt
+    put(poseAt(walk, frame))
+    redraw()
+  }
+
+  // The daylight of a house in one style takes a second or two, so it's worked out aside and kept.
+  const workers = new Set<Worker>()
+  const lights = new Map<string, Promise<Light>>()
+  const forget = () => {
+    for (const worker of workers) worker.terminate()
+    workers.clear()
+    lights.clear()
+  }
+  let groups: Points[] = []
+  function lightIn(style: Look) {
+    const known = lights.get(style.id)
+    if (known) return known
+    const { house, furniture } = home!
+    const light = new Promise<Light>((done, failed) => {
+      const worker = new Worker(new URL('./light.worker.ts', import.meta.url), { type: 'module' })
+      workers.add(worker)
+      worker.onmessage = ({ data }) => {
+        done(data)
+        worker.terminate()
+        workers.delete(worker)
+      }
+      worker.onerror = () => failed(new Error('The daylight could not be worked out'))
+      const floors = house.spaces.map(({ kind }) => shineOf(style.colours[floorOf(kind)]))
+      worker.postMessage([house, blockersOf(house, furniture), floors, shineOf(style.colours.wall), groups])
+    })
+    lights.set(style.id, light)
+    return light
+  }
+
+  // A phone can take the graphics away from a page in the background. Most of it comes back by itself.
+  canvas.addEventListener('webglcontextrestored', () => {
+    props.shine = makeShine(renderer)
+    if (stage) stage.scene.environment = props.shine
+    renderer.shadowMap.needsUpdate = true
+    redraw()
+  })
+
+  let kit: Promise<Kit | undefined> | undefined
+  const loadKit = () =>
+    (kit ??= fetch(`${import.meta.env.BASE_URL}furniture/kit.glb`)
+      .then(async (answer) => readKit(await answer.arrayBuffer()))
+      .catch(() => (kit = undefined))) // without furniture there's still a house
+
+  let calls = 0
+  return {
+    canvas,
+    /** For `useSyncExternalStore`. */
+    subscribe(tell: () => void) {
+      listeners.add(tell)
+      return () => void listeners.delete(tell)
+    },
+    moment: () => moment,
+
+    /** Shows a house in a style. The walls rise the first time a plan is shown. */
+    async show(next: Home, style: Look, plan: HTMLImageElement) {
+      const call = ++calls
+      const [models] = await Promise.all([loadKit(), plan.decode()])
+      if (call !== calls) return
+      if (next !== home) {
+        const [fresh, rebuilt] = [plan !== picture, next.house !== home?.house]
+        home = next
+        picture = plan
+        around = explorer(next.house, next.furniture)
+        forget()
+        const surfaces = coverHouse(next.house)
+        if (models) coverFurniture(surfaces, next.house, next.furniture, models)
+        groups = Object.values(surfaces).map(({ sample, normal, room, piece, index }) => ({ sample, normal, room, piece, index }))
+        stage?.dispose()
+        stage = buildStage(props, next.house, surfaces, style, plan)
+        if (rebuilt) {
+          act = undefined
+          turned = false
+          orbit.enabled = true
+          setAngle(45)
+          update({ place: 'above', playing: false, pose: undefined })
+          if (fresh) rise()
+          else lookDown(outlook())
+        }
+      }
+      stage!.setLook(style)
+      redraw()
+      update({ lighting: true })
+      const light = await lightIn(style).catch(() => undefined) // without it the rooms are evenly lit
+      if (call !== calls) return
+      if (light) stage!.setLight(light)
+      renderer.shadowMap.needsUpdate = true
+      redraw()
+      update({ lighting: false })
+    },
+
+    setWalk(next: Walk) {
+      if (next === walk) return
+      walk = next
+      stop()
+      update({ frame: Math.max(0, Math.min(moment.frame, next.frames.length / 3 - 1)) })
+      const stopped = next.stops.find(({ index }) => index === expected)
+      expected = undefined
+      if (stopped) seek(stopped.frame)
+    },
+    /** Says that the walk is about to change, and which of its stops to show then. */
+    expect(index: number) {
+      expected = index
+    },
+
+    play() {
+      if (!walk?.frames.length) return
+      const end = walk.frames.length / 3 - 1
+      let at = moment.frame >= end ? 0 : moment.frame
+      const go = () =>
+        begin((passed) => {
+          at = Math.min(end, at + passed * fps)
+          update({ frame: at, playing: at < end })
+          put(poseAt(walk!, at))
+          return at < end
+        })
+      tilt = usualTilt
+      goTo(poseAt(walk, at), go)
+      update({ playing: true })
+    },
+    pause: stop,
+    seek,
+    goInside() {
+      if (moment.place === 'above' && walk?.frames.length) goTo(poseAt(walk, moment.frame))
+    },
+    goAbove() {
+      if (moment.place === 'above') return
+      stop()
+      if (!turned) overview = outlook()
+      update({ place: 'above', pose: undefined })
+      fly(1.2, () => lookDown(overview), 45, () => (orbit.enabled = true))
+    },
+
+    resize(width: number, height: number) {
+      if (!width || !height) return
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+      renderer.setSize(width, height, false)
+      camera.aspect = width / height
+      setAngle(moment.place === 'above' ? 45 : angleOf(camera.aspect))
+      if (home && moment.place === 'above' && !turned && !act) lookDown(outlook())
+      draw() // a resized canvas is empty, and waiting for the next frame would flicker
+    },
+  }
+}

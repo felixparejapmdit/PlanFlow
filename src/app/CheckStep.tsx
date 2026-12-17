@@ -20,11 +20,12 @@ interface Props {
   onOpenings: (part: (opening: Opening) => Partial<Opening>) => void
   onLayout: (part: (layout: Layout) => Partial<Layout> | undefined, message?: string) => void
   onDraw?: () => void
+  onNext: () => void
 }
 
 const usualNames = ['Living room', 'Dining room', 'Kitchen', 'Bedroom', 'Bathroom', 'Hall', 'Entrance', 'Office', 'Closet', 'Pantry', 'Laundry', 'Porch', 'Garage']
 
-export function CheckStep({ project, stage, unit, saving, onStage, onUnit, onPoint, onSelect, onRooms, onOpenings, onLayout, onDraw }: Props) {
+export function CheckStep({ project, stage, unit, saving, onStage, onUnit, onPoint, onSelect, onRooms, onOpenings, onLayout, onDraw, onNext }: Props) {
   const { layout, selected, message, missed } = project
   const { rooms, openings } = layout
 
@@ -211,12 +212,15 @@ export function CheckStep({ project, stage, unit, saving, onStage, onUnit, onPoi
               )
             })}
           </ul>
+          <button type="button" className="button main" disabled={!rooms.length} onClick={onNext}>
+            Build the house
+          </button>
         </>
       )}
 
       <p className="note">
         {saving && 'Your work is saved on this device as you go. '}
-        Walk, Rooms and Export are still being built.{' '}
+        Rooms and Export are still being built.{' '}
         <a href="https://github.com/felixparejapmdit/PlanFlow/blob/main/docs/PLAN.md" target="_blank" rel="noreferrer">
           See what's planned
         </a>

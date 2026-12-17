@@ -12,10 +12,14 @@ import { useRemembered } from '../storage/useRemembered.ts'
 import { CheckStep, type Stage } from './CheckStep.tsx'
 import { CropCanvas } from './CropCanvas.tsx'
 import { Icon } from './Icon.tsx'
+import { HouseView } from './HouseView.tsx'
 import { PlanCanvas } from './PlanCanvas.tsx'
 import { PlanStep } from './PlanStep.tsx'
+import { nameIn } from './RouteMap.tsx'
 import { ThemeSwitch } from './ThemeSwitch.tsx'
 import { UpdateNotice } from './UpdateNotice.tsx'
+import { useHouse } from './useHouse.ts'
+import { WalkStep } from './WalkStep.tsx'
 
 const steps = ['Plan', 'Check', 'Walk', 'Rooms', 'Export'] as const
 
@@ -55,7 +59,7 @@ export function App({ saved }: Props) {
     return [...own, ...known].map((one) => ({ ...one, earlier: [], message: '' }))
   })
   const [openId, setOpenId] = useState<string | undefined>(latest?.id ?? samples[0].id)
-  const [step, setStep] = useState<'Plan' | 'Check'>(latest?.layout.rooms.length ? 'Check' : 'Plan')
+  const [step, setStep] = useState<'Plan' | 'Check' | 'Walk'>(latest?.layout.rooms.length ? 'Check' : 'Plan')
   const [stage, setStage] = useState<Stage>('Rooms')
   const [pointed, setPointed] = useState<number>()
   const [corners, setCorners] = useState<Corner[]>() // while the picture is being cropped
@@ -65,6 +69,7 @@ export function App({ saved }: Props) {
   const { unsaved, erase } = useSaving(projects, saved !== null)
   const project = projects.find(({ id }) => id === openId)
   const { plan, failed } = usePlan(project?.picture)
+  const { view, home, stops, walk } = useHouse(project?.layout, plan, step === 'Walk')
 
   const update = (id: string | undefined, next: (project: Project) => Project) =>
     setProjects((all) => all.map((one) => (one.id === id ? next(one) : one)))
@@ -200,7 +205,7 @@ export function App({ saved }: Props) {
           <ol>
             {steps.map((name) => (
               <li key={name}>
-                {name === 'Plan' || name === 'Check' ? (
+                {name === 'Plan' || name === 'Check' || name === 'Walk' ? (
                   <button type="button" aria-current={step === name ? 'step' : undefined} onClick={() => setStep(name)}>
                     {name}
                   </button>
@@ -230,7 +235,18 @@ export function App({ saved }: Props) {
               Opening the picture
             </p>
           )}
-          {project && plan && !corners && !working && (
+          {home && view && walk && project && <HouseView view={view} walk={walk} nameOf={(room) => nameIn(project.layout, room)} />}
+          {home && view === undefined && (
+            <p role="status" className="wait">
+              Building the house
+            </p>
+          )}
+          {home && view === null && (
+            <p role="alert" className="failed">
+              This browser can't show 3D. Try another browser, or switch on graphics acceleration in its settings.
+            </p>
+          )}
+          {project && plan && !corners && !working && !home && (
             <PlanCanvas
               key={plan.url}
               plan={plan}
@@ -244,7 +260,7 @@ export function App({ saved }: Props) {
               onReshape={reshape}
             />
           )}
-          {step === 'Check' && project && project.earlier.length > 0 && (
+          {step !== 'Plan' && project && project.earlier.length > 0 && (
             <button type="button" className="button undo" onClick={undo}>
               <Icon name="undo" />
               Undo
@@ -270,6 +286,26 @@ export function App({ saved }: Props) {
             onRemove={remove}
             onNext={() => setStep('Check')}
           />
+        ) : home ? (
+          plan && view && walk && (
+            <WalkStep
+              project={project}
+              plan={plan}
+              house={home.house}
+              view={view}
+              walk={walk}
+              stops={stops!}
+              onWalk={(next, message) => changeLayout(() => ({ walk: next }), message)}
+            />
+          )
+        ) : step === 'Walk' ? (
+          <section className="panel">
+            <h1>There's no house yet</h1>
+            <p>It's built from the rooms on your plan, so tap those first.</p>
+            <button type="button" className="button main" onClick={() => setStep('Check')}>
+              Check the rooms
+            </button>
+          </section>
         ) : (
           <CheckStep
             project={project}
@@ -284,6 +320,7 @@ export function App({ saved }: Props) {
             onOpenings={changeOpenings}
             onLayout={changeLayout}
             onDraw={plan && (() => change((old) => drawRoom(old, plan)))}
+            onNext={() => setStep('Walk')}
           />
         )}
       </main>

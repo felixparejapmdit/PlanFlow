@@ -19,7 +19,7 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 |---|---|
 | 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
 | 1. Trace | Built. Crop and straighten, rooms, doors and windows, names, real sizes, undo and saving all work. Still to do is the test on ten real plans |
-| 2. Walk | Next |
+| 2. Walk | The 3D house, furniture, daylight, guided walk and free walk work. The video is next |
 | 3. Finish | Not started |
 | 4. Optional extras | Not started |
 
@@ -53,6 +53,7 @@ These checks used throwaway scripts on one Windows laptop with a mid-range graph
 | Can simple rules find the doors and windows? | Mostly. On 300 unseen clean plans, 87% were right around rooms with the right edges. They need filled-in walls |
 | Can the app tell which edges it got wrong? | No. Neither a weak line nor several starting points gave a reliable warning |
 | Can room outlines alone make the 3D house? | Yes. 15 rooms and 22 openings from a 1921 scan became a clean model |
+| Can the browser work out soft daylight by itself? | Yes. Window light and its reflections take one to two seconds for a furnished house, once, in the background |
 
 The Blender and no-graphics-card times are scaled up from short runs. The clean plans come from [ResPlan-FP](https://huggingface.co/datasets/Tristan12138/resplan-fp).
 
@@ -173,9 +174,10 @@ Blender script on the user's computer
 | Part | Choice | Reason |
 |---|---|---|
 | App | Vite, React, TypeScript | Builds to static files |
-| Plan canvas | SVG with d3-zoom | Every room and stop can be tapped or focused |
+| Plan canvas | SVG | Every room and stop can be tapped or focused |
 | 3D | three.js directly | One scene builder feeds the view, the video and the 3D file |
-| Walls | polygon-clipping | Cuts rooms and openings out of the house outline |
+| Walls | Own code | Rooms and openings cut the house into blocks, and what's left is wall |
+| Daylight | Own code in a worker | Worked out once per house and style, so phones only have to draw it |
 | Video | [Mediabunny](https://github.com/Vanilagy/mediabunny) | Writes MP4 with the browser's own encoder |
 | Storage | IndexedDB, without a library | Keeps projects available offline, and needs only one small function |
 | Install and offline | vite-plugin-pwa | Standard setup is enough |
@@ -210,12 +212,13 @@ PlanFlow/
   src/plan/       image clean-up and room finding
   src/layout/     project document and checks
   src/path/       route, stops, camera positions
-  src/scene/      3D house from the layout
+  src/scene/      3D house, furniture and daylight from the layout
   src/export/     video, stills, 3D file, project file
   src/storage/    saved projects
   public/         icons, furniture, sample plans
   blender/        render script and instructions
   tests/          unit and browser tests, labelled plans
+  tools/          packs the furniture into one file
   docs/           this plan, file format, asset licences
   .github/        checks and the GitHub Pages release
 ```

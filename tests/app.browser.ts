@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { layoutOf } from './labelledPlans.ts'
 
 /** A spot on the plan, given as a share of its width and height. */
 async function spot(page: Page, across: number, down: number): Promise<[number, number]> {
@@ -27,6 +28,24 @@ async function reloadOnceSaved(page: Page, roomsSaved: number) {
         }),
     )
   await expect.poll(saved).toBe(roomsSaved)
+  await page.reload()
+}
+
+/** Opens the app with the bungalow already traced, or with parts of it changed. */
+async function openTraced(page: Page, baseURL = '', change: object = {}) {
+  await page.goto('.')
+  const picture = new URL('samples/radford-bungalow.jpg', baseURL).pathname
+  const record = { id: 'radford-bungalow', name: 'Three-bedroom bungalow', picture, ...layoutOf('radford-bungalow'), changed: 1, ...change }
+  await page.evaluate((text) => {
+    return new Promise((done) => {
+      const opening = indexedDB.open('planflow')
+      opening.onsuccess = () => {
+        const saving = opening.result.transaction('projects', 'readwrite')
+        saving.objectStore('projects').put(JSON.parse(text))
+        saving.oncomplete = done
+      }
+    })
+  }, JSON.stringify(record)) // which leaves out everything that's undefined
   await page.reload()
 }
 
@@ -171,19 +190,7 @@ test('a room the finder misses can be drawn by hand', async ({ page }) => {
 })
 
 test('a plan saved before doors and windows existed still opens', async ({ page, baseURL }) => {
-  await page.goto('.')
-  await page.evaluate((picture) => {
-    const rooms = [{ id: 1, box: [57, 97, 322, 385], tap: [190, 240], approved: true }]
-    return new Promise((done) => {
-      const opening = indexedDB.open('planflow')
-      opening.onsuccess = () => {
-        const change = opening.result.transaction('projects', 'readwrite')
-        change.objectStore('projects').put({ id: 'radford-bungalow', name: 'Three-bedroom bungalow', picture, rooms, changed: 1 })
-        change.oncomplete = done
-      }
-    })
-  }, new URL('samples/radford-bungalow.jpg', baseURL).pathname)
-  await page.reload()
+  await openTraced(page, baseURL, { rooms: [{ id: 1, box: [57, 97, 322, 385], tap: [190, 240], approved: true }], openings: undefined })
   await expect(page.getByRole('heading', { name: '1 room, all checked' })).toBeVisible()
   await page.getByRole('button', { name: 'Check the doors and windows' }).click()
   await expect(page.getByRole('heading', { name: '4 openings, 4 to check' })).toBeVisible()
@@ -321,4 +328,56 @@ test('the app opens and finds rooms without a connection', async ({ page, contex
   await page.getByRole('button', { name: 'Check the rooms' }).click()
   await tapPlan(page, 0.213, 0.252)
   await expect(page.getByText('Room 1 found')).toBeVisible()
+})
+
+test('the house is built, and the guided walk plays', async ({ page, baseURL }) => {
+  await openTraced(page, baseURL)
+  await page.getByRole('button', { name: 'Walk', exact: true }).click()
+  await expect(page.getByRole('application', { name: 'The house in 3D, from above' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '60 seconds, 7 stops' })).toBeVisible()
+  await expect(page.getByText('Working out the daylight')).toBeHidden({ timeout: 60_000 })
+
+  const time = page.getByRole('slider', { name: 'Place in the walk' })
+  await page.getByRole('button', { name: 'Play the walk' }).click()
+  await expect.poll(async () => Number(await time.inputValue()), { timeout: 30_000 }).toBeGreaterThan(10)
+  await page.getByRole('button', { name: 'Pause' }).click()
+  await expect(page.getByRole('application', { name: 'The house in 3D, from inside' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'kitchen', exact: true }).click()
+  await expect(time).toHaveAttribute('aria-valuetext', /kitchen/)
+})
+
+test('the stops of the walk can be changed, and stay changed', async ({ page, baseURL }) => {
+  const stops = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Visit/ }) })
+  await openTraced(page, baseURL)
+  await page.getByRole('button', { name: 'Walk', exact: true }).click()
+  await page.getByRole('button', { name: 'Visit kitchen earlier' }).click()
+  await expect(stops.nth(3)).toContainText('kitchen')
+  await page.getByRole('button', { name: 'Take library out of the walk' }).click()
+  await page.getByRole('button', { name: 'hall', exact: true }).click()
+  await expect(stops.nth(6)).toContainText('hall')
+
+  const stop = page.getByRole('button', { name: /^Stop 1, living/ })
+  const before = await stop.boundingBox()
+  await stop.focus()
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
+  await expect(page.getByText('Stop 1 moved.')).toBeVisible()
+  expect((await stop.boundingBox())!.y).toBeLessThan(before!.y - 5)
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Walk', exact: true }).click()
+  await expect(stops.nth(6)).toContainText('hall')
+  await page.getByRole('button', { name: 'Plan it again' }).click()
+  await expect(stops.nth(6)).toContainText('library')
+})
+
+test('a room without a door says so, and a plan without rooms has no house', async ({ page, baseURL }) => {
+  const { openings } = layoutOf('radford-bungalow')
+  await openTraced(page, baseURL, { openings: openings.filter(({ kind }) => kind === 'window'), walk: [{ room: 1 }, { room: 2 }] })
+  await page.getByRole('button', { name: 'Walk', exact: true }).click()
+  await expect(page.getByText('No way in. Add a door or gap in Check.')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Plan', exact: true }).click()
+  await page.getByText('House with two porches').click()
+  await page.getByRole('button', { name: 'Walk', exact: true }).click()
+  await expect(page.getByRole('heading', { name: "There's no house yet" })).toBeVisible()
 })

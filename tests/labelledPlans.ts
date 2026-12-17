@@ -1,3 +1,5 @@
+import type { Layout, Opening, Room } from '../src/layout/project.ts'
+
 /**
  * Rooms measured by hand on the four sample plans, written down before the finder first ran.
  * Each room is [tap x, tap y, left, top, right, bottom] in picture pixels. Two numbers for one edge mean either is fine.
@@ -124,4 +126,17 @@ export const labelledOpenings: Record<string, Record<string, LabelledOpening[]>>
       [3, 1050, 1284, 'window'],
     ],
   },
+}
+
+/** A sample plan as it is once somebody has traced and checked all of it. */
+export function layoutOf(plan: string): Layout {
+  const rooms = Object.entries(labelledPlans[plan]).map(([name, [x, y, ...box]], i): Room => ({
+    id: i + 1, name, tap: [x, y], approved: true, box: box.map((edge) => [edge].flat()[0]) as Room['box'],
+  }))
+  const openings = rooms.flatMap(({ id, name }) =>
+    labelledOpenings[plan][name!].flatMap(([side, from, to, kind]) =>
+      kind === 'either' ? [] : [{ room: id, side, from, to, kind: kind === 'door' && to - from > 130 ? 'gap' : kind, approved: true } satisfies Omit<Opening, 'id'>],
+    ),
+  )
+  return { rooms, openings: openings.map((one, i) => ({ ...one, id: i + 1 })) }
 }

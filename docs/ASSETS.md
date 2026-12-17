@@ -1,4 +1,4 @@
-# Fonts and pictures
+# Fonts, pictures and furniture
 
 ## Sample plans
 
@@ -10,6 +10,10 @@ All four come from American house catalogues printed in 1921. Wikimedia Commons 
 | `radford-two-porches.jpg` | Home Plan Suggestions, Wm. A. Radford, 1921 | [14576536300](https://commons.wikimedia.org/wiki/File:Home_plan_suggestions_(1921)_(14576536300).jpg) |
 | `gordon-front-hall.jpg` | Gordon-Van Tine Homes, Gordon-Van Tine Co., 1921 | [14595590728](https://commons.wikimedia.org/wiki/File:Gordon-Van_Tine_homes_(1921)_(14595590728).jpg) |
 | `gordon-two-bedrooms.jpg` | Gordon-Van Tine Homes, Gordon-Van Tine Co., 1921 | [14759351136](https://commons.wikimedia.org/wiki/File:Gordon-Van_Tine_homes_(1921)_(14759351136).jpg) |
+
+## Furniture
+
+The 40 models in `public/furniture/kit.glb` come from [Furniture Kit 2.0](https://kenney.nl/assets/furniture-kit) by Kenney, which is in the public domain under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). `tools/pack-furniture.mjs` takes them out of the kit, gives their materials new names, and puts books on the bookcase. Sizes and colours are PlanFlow's own.
 
 ## Font
 

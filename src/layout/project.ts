@@ -24,6 +24,8 @@ export interface Layout {
   openings: Opening[]
   /** Metres per picture pixel, once the user has typed a size they know. */
   scale?: number
+  /** The rooms to walk through, and where to stop in them in picture pixels. Without it PlanFlow plans the walk. */
+  walk?: { room: number; at?: Room['tap'] }[]
 }
 
 export const emptyLayout: Layout = { rooms: [], openings: [] }
@@ -125,8 +127,13 @@ export function placeRoom(project: Project, [x, y]: Room['tap'], box: Box | null
   }
 }
 
-export function removeRoom({ rooms, openings, ...rest }: Layout, id: number): Layout {
-  return { ...rest, rooms: rooms.filter((room) => room.id !== id), openings: openings.filter(({ room }) => room !== id) }
+export function removeRoom({ rooms, openings, walk, ...rest }: Layout, id: number): Layout {
+  return {
+    ...rest,
+    rooms: rooms.filter((room) => room.id !== id),
+    openings: openings.filter(({ room }) => room !== id),
+    walk: walk?.filter(({ room }) => room !== id),
+  }
 }
 
 /** Selects the opening at a spot, or adds one to the wall there. `reach` is how far off the tap may be. */

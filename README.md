@@ -4,7 +4,7 @@ Turn a floor plan into a 3D house you can walk through. PlanFlow is free and ope
 
 **[Open PlanFlow](https://felixparejapmdit.github.io/PlanFlow/)**
 
-This is an early version. Today it finds the rooms, doors and windows on a plan. The 3D house, the walk and the video come next.
+This is an early version. Today it finds the rooms, doors and windows on a plan, builds the house in 3D with furniture and daylight, and walks you through it. Saving the walk as a video comes next.
 
 ## What works now
 
@@ -15,6 +15,9 @@ This is an early version. Today it finds the rooms, doors and windows on a plan.
 - Draw a room by hand where a tap finds nothing, and give rooms their names.
 - Check the doors and windows it marked. Tap a mark to change it, or tap a wall to add one.
 - Type one size you know, in metres or feet, and every other room follows.
+- Build the house in 3D. Turn it from above, or tap a room to step inside.
+- Play a walk through the rooms. Change the order, drag the stops on the plan, or leave rooms out.
+- Walk around freely. Drag to look, tap the floor to go there, or use the arrow keys.
 - Undo any change.
 - Close the page and come back later. Your work is saved on your device as you go.
 - Install it on a phone or computer, and use it without a connection.
@@ -51,7 +54,7 @@ Then open the address it prints.
 
 | Command | What it does |
 |---|---|
-| `npm test` | Scores the room, door and window finders on the sample plans |
+| `npm test` | Scores the finders on the sample plans, and checks the house, furniture, walk and daylight |
 | `npm run build` | Checks the types and builds the site into `dist` |
 | `npx playwright install chromium webkit` | Downloads the two test browsers, needed once |
 | `npm run test:browser` | Builds the site and tests it in the Chrome and Safari engines |
@@ -60,4 +63,4 @@ Pushing to `main` runs all of these, then publishes the site.
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The font and the sample plans are credited in [docs/ASSETS.md](docs/ASSETS.md).
+The code is under the [MIT licence](LICENSE). The furniture, the font and the sample plans are credited in [docs/ASSETS.md](docs/ASSETS.md).
