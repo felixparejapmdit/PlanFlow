@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { filmOn, type Film } from '../export/film.ts'
+import { bytesOf, writeProject } from '../export/projectFile.ts'
+import { saveFile } from '../export/save.ts'
 import { label, loadFonts, shapes, type Shape } from '../export/sheet.ts'
+import type { Project } from '../layout/project.ts'
 import { fps, framesOf, longest, opening, planFilm, type Stop } from '../path/route.ts'
 import type { Paper } from '../scene/stage.ts'
 import type { Home, View } from '../scene/view.ts'
@@ -8,7 +11,7 @@ import { useRemembered } from '../storage/useRemembered.ts'
 import { useMoment } from './useHouse.ts'
 
 interface Props {
-  name: string
+  project: Project
   home: Home
   view: View
   stops: Stop[]
@@ -23,7 +26,8 @@ const inWords = (seconds: number) => {
 }
 
 /** Makes the video. The canvas shows a frame of it, then every frame while it's being made, and then the video itself. */
-export function ExportStep({ name, home: { house, furniture }, view, stops, paper }: Props) {
+export function ExportStep({ project, home: { house, furniture }, view, stops, paper }: Props) {
+  const { name } = project
   const canvas = useRef<HTMLCanvasElement>(null)
   const moment = useMoment(view)
   const [shapeId, setShapeId] = useRemembered<Shape['id']>('shape', 'upright')
@@ -35,6 +39,8 @@ export function ExportStep({ name, home: { house, furniture }, view, stops, pape
   const [work, setWork] = useState<Work | undefined>(() =>
     'VideoEncoder' in window ? undefined : { problem: "This browser can't make videos. Chrome, Edge, Safari and Firefox can on a computer, and so can most phones with a recent Chrome or Safari." },
   )
+  const [note, setNote] = useState('')
+  const [kept, setKept] = useState('')
   const stopping = useRef<AbortController>(null)
   const frames = framesOf(walk)
   const making = work && 'done' in work
@@ -77,6 +83,28 @@ export function ExportStep({ name, home: { house, furniture }, view, stops, pape
       setWork(stop.signal.aborted ? undefined : { problem: "The video couldn't be finished. Close other tabs or choose a shorter one, and try again." })
     }
     awake?.release()
+  }
+
+  const saveModel = async () => {
+    setNote('Making the 3D file.')
+    try {
+      const { makeModel } = await import('../export/model.ts')
+      const file = await makeModel(view, film)
+      saveFile(file, `${name}.glb`)
+      setNote(`3D file saved: ${Math.max(1, Math.round(file.size / 1e6))} MB.`)
+    } catch {
+      setNote("The 3D file couldn't be made. Close other tabs and try again.")
+    }
+  }
+
+  const saveProject = async () => {
+    try {
+      const file = new Blob([writeProject(name, await bytesOf(project.picture), project.layout)], { type: 'application/json' })
+      saveFile(file, `${name}.planflow.json`)
+      setKept(`Project file saved: ${Math.max(1, Math.round(file.size / 1e6))} MB.`)
+    } catch {
+      setKept("The project file couldn't be saved. Try again.")
+    }
   }
 
   const ratio = { '--ratio': shape.width / shape.height } as CSSProperties
@@ -147,6 +175,27 @@ export function ExportStep({ name, home: { house, furniture }, view, stops, pape
             Make the video
           </button>
         )}
+        <div className="file">
+          <h2>3D file</h2>
+          <p>
+            For Blender and other 3D programs: the house in its style, and a camera that takes this walk with the plan and the label in its picture.{' '}
+            <a href="https://github.com/felixparejapmdit/PlanFlow/blob/main/blender/README.md" target="_blank" rel="noreferrer">
+              Render it with realistic light in Blender
+            </a>
+          </p>
+          <p role="status">{note}</p>
+          <button type="button" className="button" disabled={making || moment.lighting || !walk.frames.length} onClick={saveModel}>
+            Save the 3D file
+          </button>
+        </div>
+        <div className="file">
+          <h2>Project file</h2>
+          <p>Keeps this plan with its rooms, walk, style and furniture. Add it in the Plan step to open it again, here or on another device.</p>
+          <p role="status">{kept}</p>
+          <button type="button" className="button" onClick={saveProject}>
+            Save the project file
+          </button>
+        </div>
       </section>
     </>
   )

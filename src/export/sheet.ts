@@ -24,7 +24,7 @@ export const shapes: Shape[] = [
 export const label = 'Computer-generated 3D view'
 
 // The sheet is paper, so it looks the same in the dark theme.
-const ink = { paper: '#ffffff', ground: '#edf0ef', text: '#1c2528', route: '#b5126f' }
+export const ink = { paper: '#ffffff', ground: '#edf0ef', text: '#1c2528', route: '#b5126f' }
 const font = (weight: number, size: number) => `${weight} ${size}px Barlow, system-ui, sans-serif`
 const edge = 40
 const between = 28
@@ -71,6 +71,55 @@ export function wrap(words: string, width: number, most: number, measure: (text:
   })
 }
 
+function start(canvas: HTMLCanvasElement, scale: number) {
+  const context = canvas.getContext('2d', { alpha: false })!
+  context.setTransform(scale, 0, 0, scale, 0, 0)
+  context.imageSmoothingQuality = 'high'
+  Object.assign(context, { lineJoin: 'round', lineCap: 'round' })
+  return context
+}
+function stroke(context: CanvasRenderingContext2D, colour: string, width: number) {
+  Object.assign(context, { strokeStyle: colour, lineWidth: width })
+  context.stroke()
+}
+
+/** Where a place in the house is on a plan that takes up some area. */
+const spotOn = ([left, top, width, height]: Area, house: House, paper: Paper) => (at: [x: number, z: number]) => {
+  const [x, y] = toPicture(house, at)
+  return [left + (x / paper.width) * width, top + (y / paper.height) * height] as const
+}
+
+/** Draws the plan with its route and the name under or beside it. Returns how many lines the name takes. */
+function drawPlan(context: CanvasRenderingContext2D, { block, plan, words }: ReturnType<typeof arrange>, house: House, paper: Paper, name: string, line: Walk['line']) {
+  context.fillStyle = ink.paper
+  context.fillRect(...block)
+  context.drawImage(paper.image, ...plan)
+  context.beginPath()
+  for (const at of line) context.lineTo(...spotOn(plan, house, paper)(at))
+  stroke(context, `${ink.paper}dd`, 11)
+  stroke(context, `${ink.route}80`, 3)
+  context.font = font(600, 44)
+  context.fillStyle = ink.text
+  const lines = wrap(name, words[2], Math.max(1, Math.floor(words[3] / row) - 1), (text) => context.measureText(text).width)
+  lines.forEach((text, i) => context.fillText(text, words[0], words[1] + i * row + 38))
+  return lines.length
+}
+
+/** A card with the plan, the name and the label, for the 3D file. There it's fixed to the camera, in a corner of the whole picture. */
+export function makeCard(shape: Shape, house: House, paper: Paper, name: string, line: Walk['line']) {
+  const places = arrange({ ...shape, photo: [0, 0, shape.width, shape.height] }, paper.width / paper.height)
+  const { block, plan, words } = places
+  const card = document.createElement('canvas')
+  const scale = 4
+  Object.assign(card, { width: block[2] * scale, height: block[3] * scale })
+  const context = start(card, scale)
+  context.translate(-block[0], -block[1])
+  drawPlan(context, places, house, paper, name, line)
+  context.font = font(500, 36)
+  context.fillText(label, words[0], words[1] + row + 38, words[2])
+  return { card, block, plan, spot: spotOn(plan, house, paper) }
+}
+
 /**
  * A sheet like an architect's drawing: the house in 3D with its label, next to the plan it was made from.
  * Returns the size to draw the house at, and a function that puts everything on the canvas.
@@ -78,40 +127,16 @@ export function wrap(words: string, width: number, most: number, measure: (text:
 export function makeSheet(canvas: HTMLCanvasElement, shape: Shape, scale: number, house: House, paper: Paper, name: string, line: Walk['line'] = []) {
   Object.assign(canvas, { width: shape.width * scale, height: shape.height * scale })
   const { photo } = shape
-  const { block, plan, words } = arrange(shape, paper.width / paper.height)
-  const spot = (at: [x: number, z: number]) => {
-    const [x, y] = toPicture(house, at)
-    return [plan[0] + (x / paper.width) * plan[2], plan[1] + (y / paper.height) * plan[3]] as const
-  }
-  const start = (on: HTMLCanvasElement) => {
-    const context = on.getContext('2d', { alpha: false })!
-    context.setTransform(scale, 0, 0, scale, 0, 0)
-    context.imageSmoothingQuality = 'high'
-    Object.assign(context, { lineJoin: 'round', lineCap: 'round' })
-    return context
-  }
-  const stroke = (context: CanvasRenderingContext2D, colour: string, width: number) => {
-    Object.assign(context, { strokeStyle: colour, lineWidth: width })
-    context.stroke()
-  }
+  const places = arrange(shape, paper.width / paper.height)
+  const { block, plan, words } = places
+  const spot = spotOn(plan, house, paper)
 
   // The plan, its route and the name stay the same from frame to frame.
   const back = document.createElement('canvas')
   Object.assign(back, { width: canvas.width, height: canvas.height })
-  const still = start(back)
-  still.fillStyle = ink.paper
-  still.fillRect(...block)
-  still.drawImage(paper.image, ...plan)
-  still.beginPath()
-  for (const at of line) still.lineTo(...spot(at))
-  stroke(still, `${ink.paper}dd`, 11)
-  stroke(still, `${ink.route}80`, 3)
-  still.font = font(600, 44)
-  still.fillStyle = ink.text
-  const lines = wrap(name, words[2], Math.max(1, Math.floor(words[3] / row) - 1), (text) => still.measureText(text).width)
-  lines.forEach((text, i) => still.fillText(text, words[0], words[1] + i * row + 38))
+  const lines = drawPlan(start(back, scale), places, house, paper, name, line)
 
-  const context = start(canvas)
+  const context = start(canvas, scale)
   /** `cover` below 1 lets what was drawn before shine through. */
   const draw = (picture: CanvasImageSource, cover = 1, pose?: Pose, walked?: Float32Array) => {
     context.fillStyle = ink.ground
@@ -141,7 +166,7 @@ export function makeSheet(canvas: HTMLCanvasElement, shape: Shape, scale: number
       stroke(context, ink.paper, 4)
       context.font = font(500, 40)
       const [room] = wrap(roomAt(house, pose).name, words[2], 1, (text) => context.measureText(text).width)
-      context.fillText(room, words[0], words[1] + lines.length * row + 38)
+      context.fillText(room, words[0], words[1] + lines * row + 38)
     }
     context.font = font(500, 36)
     const long = context.measureText(label).width

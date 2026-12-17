@@ -136,7 +136,7 @@ export function buildStage(props: ReturnType<typeof makeProps>, house: House, { 
         shape.setAttribute('uv', new BufferAttribute(part.uv, 2))
         shape.setAttribute('daylight', new BufferAttribute(new Float32Array(part.position.length).fill(2), 3))
         shape.setIndex(new BufferAttribute(part.index, 1))
-        if (!materials.has(part.name)) materials.set(part.name, material(finish[part.name] ?? {}))
+        if (!materials.has(part.name)) materials.set(part.name, material({ name: part.name, ...finish[part.name] }))
         const mesh = new Mesh(shape, materials.get(part.name))
         mesh.castShadow = part.name !== 'glass'
         mesh.receiveShadow = true

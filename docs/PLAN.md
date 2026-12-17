@@ -20,7 +20,7 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 | 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
 | 1. Trace | Built. Crop and straighten, rooms, doors and windows, names, real sizes, undo and saving all work. Still to do is the test on ten real plans |
 | 2. Walk | Built. The 3D house, furniture, daylight, both ways to walk and the MP4 video work in Chrome, Edge and Firefox on a computer. Still to try in Safari and on phones |
-| 3. Finish | Under way. Styles, moving furniture, the room gallery and stills work. Next are the 3D file, the project file, the Blender script and the accessibility check |
+| 3. Finish | Under way. Styles, moving furniture, the room gallery, stills, the 3D file, the project file and the Blender script work. Next are the accessibility check and version 1.0 |
 | 4. Optional extras | Not started |
 
 All five [first build steps](#5-milestones-and-first-build-steps) are done.
@@ -48,6 +48,7 @@ These checks used throwaway scripts on one Windows laptop with a mid-range graph
 | How long does the finished app take? | 41 seconds for a 60-second video at 1920 × 1080, on a laptop's built-in graphics |
 | Does Blender follow the same camera path? | Yes, on all 480 frames, with the label and plan in the picture |
 | How long does a realistic 20-second Blender video take? | About 13 minutes at 720 × 1280, or 56 at 1080 × 1920 |
+| And with the finished Blender script? | About 1¾ hours at 720 × 1280, or 4½ at 1080 × 1920. Its brighter, more even light bounces more, and it follows the app's camera exactly on every frame |
 | Can simple rules read walls automatically? | No. They failed on plans with hatched walls |
 | Can one tap find a room? | Mostly. On 400 unseen clean plans, 92% of edges were right, and 74% of rectangular rooms were fully right |
 | Does a dragged edge land on its wall? | 96% of the time when dropped within 10 screen pixels, if it prefers walls to thin lines. Snapping to the nearest line of any kind managed 71% on a phone |
@@ -143,13 +144,13 @@ Phone, Walk step
 ```
 
 - **Start:** a ready-made sample opens first, next to the line "Your plan stays on this device."
-- **Plan:** dragging four corners crops the picture and straightens angled photos.
+- **Plan:** dragging four corners crops the picture and straightens angled photos. A project file opens as a new plan, and any plan can be copied to try changes on.
 - **Check, rooms:** one tap draws a box, which stays amber until the user approves it. Dragged edges snap to the drawn lines. Touching boxes join into one room, and "Add corner" handles angled walls.
 - **Check, openings:** tapping a wall adds a door, window or gap. Suggestions stay amber until confirmed, and untraced space is hatched so missed rooms stand out.
 - **Walk:** the line runs through doorways, and dragging a stop updates the camera view live. A section that crosses a wall turns dashed red and offers "Go through the door".
 - **3D view:** users orbit, lift the ceiling, or tap a room to jump there. The walls rise from the plan once, the only showpiece animation.
 - **Style:** a slider compares two styles, or the plain model with the finished look. Furniture is moved on the plan of its room, and the 3D view follows.
-- **Export:** every frame is laid out like an architect's sheet, with the plan and its route next to the 3D view. The video opens on the bare plan, and the house rises out of it. Progress shows real frame counts with a cancel button. The label and plan are always on.
+- **Export:** every frame is laid out like an architect's sheet, with the plan and its route next to the 3D view. The video opens on the bare plan, and the house rises out of it. Progress shows real frame counts with a cancel button. The label and plan are always on. The 3D file and the project file are saved from the same step.
 - **Accessibility:** tapping and arrow keys can replace dragging, and a stop list mirrors the route. Colour always comes with words or an icon, touch targets are at least 44 pixels, and reduced motion is respected.
 
 ## 3. Architecture
@@ -183,7 +184,7 @@ Blender script on the user's computer
 | Storage | IndexedDB, without a library | Keeps projects available offline, and needs only one small function |
 | Install and offline | vite-plugin-pwa | Standard setup is enough |
 | Furniture | Kenney Furniture Kit | [Public domain](https://github.com/laanlabs/openPlan3D/blob/HEAD/static/models/furniture-kit-License.txt), with small files |
-| Realistic output | Blender 4.5 script | Reads the one exported 3D file |
+| Realistic output | [Blender script](../blender/README.md), for Blender 4.2 or newer | Reads the one exported 3D file |
 | Hosting and checks | GitHub Pages and Actions | Free for public repositories, with a [100 GB monthly soft limit](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) |
 
 **Design rules**
@@ -248,7 +249,7 @@ Finished files go straight to the user's downloads, so there is no artifact stor
 | `makeVideo` | Writes the MP4 and reports progress, done, failed or cancelled |
 | `exportModel` | Writes the labelled 3D file with the camera move |
 | `render.py` | Turns that file into a realistic video or stills |
-| `.planflow.json` | Documented project file that other tools can also write |
+| `.planflow.json` | [Documented project file](FILE-FORMAT.md) that other tools can also write |
 
 | Problem | Response |
 |---|---|

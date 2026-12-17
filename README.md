@@ -22,6 +22,10 @@ This is an early version. It finds the rooms, doors and windows on a plan, and b
 - Move, turn, remove or add furniture. Drag a piece on the plan of its room, or use the arrow keys.
 - Save a sharp picture of any view, with the plan and the label in it.
 - Save the walk as an MP4 video, upright, wide or square, up to 60 seconds long. The original plan and the words "Computer-generated 3D view" are in every frame.
+- Save the house as a 3D file for Blender and other 3D programs, with a camera that takes the same walk.
+- Render that file with realistic light in Blender, using the [free script and its instructions](blender/README.md).
+- Save a project file to keep your work or move it to another device. Opening it adds a new plan, and its [format](docs/FILE-FORMAT.md) is open for other tools.
+- Copy a plan to try changes on, and rename your own plans.
 - Undo any change.
 - Close the page and come back later. Your work is saved on your device as you go.
 - Install it on a phone or computer, and use it without a connection.
@@ -45,7 +49,7 @@ It looks for breaks in filled-in walls. On plans with hatched or double-line wal
 
 PlanFlow has no server, account or tracking. A browser security rule stops the app from contacting any other site, and a test checks it on every change.
 
-Your plans and rooms are kept in your browser's storage, on your device only. The X next to a plan deletes it. Safari [clears saved work](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) after seven days of use without a visit, unless PlanFlow is on your Home Screen.
+Your plans and rooms are kept in your browser's storage, on your device only. The X next to a plan deletes it. Safari [clears saved work](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) after seven days of use without a visit, unless PlanFlow is on your Home Screen. A project file from the Export step keeps a copy that no browser can clear.
 
 ## Run it on your computer
 

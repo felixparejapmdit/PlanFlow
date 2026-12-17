@@ -25,6 +25,7 @@ function pattern(size: number, draw: (on: CanvasRenderingContext2D, next: () => 
   texture.wrapS = texture.wrapT = RepeatWrapping
   texture.repeat.set(1 / size, 1 / size)
   texture.anisotropy = 8
+  texture.userData.mimeType = 'image/jpeg' // in the 3D file, where a PNG would take ten times the space
   return texture
 }
 

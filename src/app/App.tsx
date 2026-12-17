@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   drawRoom, emptyLayout, placeRoom, roomAt, roomName, suggest, tapWall, type Layout, type Opening, type Project, type Room,
 } from '../layout/project.ts'
+import { bytesOf, longestName, readProject, Unopenable } from '../export/projectFile.ts'
 import { copyPicture, openPlan, type Plan } from '../plan/openPlan.ts'
 import type { Box } from '../plan/findRoom.ts'
 import type { Unit } from '../layout/size.ts'
@@ -24,6 +25,7 @@ import { useHouse } from './useHouse.ts'
 import { WalkStep } from './WalkStep.tsx'
 
 const steps = ['Plan', 'Check', 'Walk', 'Style', 'Export'] as const
+const couldNotOpen = "PlanFlow couldn't open that file. Choose a JPG or PNG picture of a plan, or a project file saved in PlanFlow."
 
 function usePlan(picture?: Project['picture']) {
   const [opened, setOpened] = useState<{ picture: Project['picture']; plan?: Plan }>()
@@ -42,6 +44,7 @@ function usePlan(picture?: Project['picture']) {
     return () => {
       left = true
       plan?.close()
+      setOpened((now) => (now?.picture === picture ? undefined : now)) // a sample chosen again must not get its closed plan back
     }
   }, [picture])
   const current = opened?.picture === picture ? opened : undefined
@@ -66,7 +69,7 @@ export function App({ saved }: Props) {
   const [pointed, setPointed] = useState<number>()
   const [corners, setCorners] = useState<Corner[]>() // while the picture is being cropped
   const [working, setWorking] = useState(false)
-  const [unreadable, setUnreadable] = useState(false)
+  const [unreadable, setUnreadable] = useState('') // why the file the user chose didn't open
   const [unit, setUnit] = useRemembered<Unit>('unit', navigator.language === 'en-US' ? 'feet' : 'metres')
   const { unsaved, erase } = useSaving(projects, saved !== null)
   const project = projects.find(({ id }) => id === openId)
@@ -122,22 +125,34 @@ export function App({ saved }: Props) {
     change((old) => ({ ...old, selected: undefined, message: '' }))
     setStage('Rooms')
     setCorners(undefined)
-    setUnreadable(false)
+    setUnreadable('')
     setOpenId(id)
   }
 
+  /** Adds a picture of a plan, or opens a project file. Either way it becomes a new plan, so nothing gets replaced. */
   const add = async (file: File) => {
     choose() // clears the canvas while the picture is read
     try {
-      const picture = await copyPicture(file)
+      const opened =
+        file.type === 'application/json' || /\.json$/i.test(file.name)
+          ? readProject(await file.text())
+          : { name: file.name.replace(/\.\w+$/, '').slice(0, longestName), picture: file, layout: emptyLayout }
+      const picture = await copyPicture(opened.picture)
       const id = new Date().toISOString()
-      const name = file.name.replace(/\.\w+$/, '')
-      setProjects((all) => [{ id, name, picture, layout: emptyLayout, earlier: [], message: '' }, ...all])
+      setProjects((all) => [{ ...opened, id, picture, earlier: [], message: '' }, ...all])
       setOpenId(id)
       navigator.storage?.persist?.() // asks the browser not to clear the user's plans when space runs low
-    } catch {
-      setUnreadable(true)
+    } catch (error) {
+      setUnreadable(error instanceof Unopenable ? error.message : couldNotOpen)
     }
+  }
+
+  /** A copy of a plan to try changes on, with everything made of it so far. */
+  const copy = async ({ name, picture, layout }: Project) => {
+    const id = new Date().toISOString()
+    const own = await bytesOf(picture)
+    setProjects((all) => [{ id, name: `Copy of ${name}`.slice(0, longestName), picture: own, layout, earlier: [], message: '' }, ...all])
+    setOpenId(id)
   }
 
   /** Replaces the open picture by a part of it. Rooms found on the old picture don't fit the new one. */
@@ -225,14 +240,14 @@ export function App({ saved }: Props) {
         <ThemeSwitch />
         {unsaved && (
           <p role="alert" className="unsaved">
-            PlanFlow can't save on this device right now. Changes will be lost when you close this page.
+            PlanFlow can't save on this device right now. Changes will be lost when you close this page, unless you save the project file in the Export step.
           </p>
         )}
       </header>
 
       <main>
         {step === 'Export' && project && home && view && paper ? (
-          <ExportStep name={project.name} home={home} view={view} stops={stops!} paper={paper} />
+          <ExportStep project={project} home={home} view={view} stops={stops!} paper={paper} />
         ) : step === 'Style' && project && plan && home && view && paper ? (
           <StyleStep key={project.id} project={project} plan={plan} home={home} look={look} view={view} paper={paper} onLayout={(part, message) => changeLayout(() => part, message)} onNext={() => setStep('Export')}>
             {undoButton}
@@ -274,7 +289,7 @@ export function App({ saved }: Props) {
               {undoButton}
               {(failed || unreadable) && (
                 <p role="alert" className="failed">
-                  PlanFlow couldn't open that file. Choose a JPG or PNG picture of a plan.
+                  {unreadable || couldNotOpen}
                 </p>
               )}
             </div>
@@ -289,6 +304,8 @@ export function App({ saved }: Props) {
                 onStraighten={crop}
                 onChoose={choose}
                 onAdd={add}
+                onCopy={copy}
+                onRename={(id, name) => update(id, (old) => ({ ...old, name }))}
                 onRemove={remove}
                 onNext={() => setStep('Check')}
               />

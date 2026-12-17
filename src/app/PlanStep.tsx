@@ -1,6 +1,8 @@
+import { longestName } from '../export/projectFile.ts'
 import type { Project } from '../layout/project.ts'
 import type { Plan } from '../plan/openPlan.ts'
 import { wholePicture, type Corner } from '../plan/straighten.ts'
+import { Field } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 
 interface Props {
@@ -13,13 +15,16 @@ interface Props {
   onStraighten: (corners: Corner[]) => void
   onChoose: (id: string) => void
   onAdd: (file: File) => void
+  onCopy: (project: Project) => void
+  onRename: (id: string, name: string) => void
   onRemove: (project: Project) => void
   onNext: () => void
 }
 
 const isOwn = ({ picture }: Project) => typeof picture !== 'string'
 
-export function PlanStep({ projects, openId, plan, corners, onCorners, onStraighten, onChoose, onAdd, onRemove, onNext }: Props) {
+export function PlanStep(props: Props) {
+  const { projects, openId, plan, corners, onCorners, onStraighten, onChoose, onAdd, onCopy, onRename, onRemove, onNext } = props
   if (corners) {
     return (
       <section className="panel">
@@ -42,7 +47,7 @@ export function PlanStep({ projects, openId, plan, corners, onCorners, onStraigh
   return (
     <section className="panel">
       <h1>Start with a floor plan</h1>
-      <p>Your plan stays on this device.</p>
+      <p>Your plan stays on this device. Add a picture of it, or a project file saved in PlanFlow.</p>
 
       <label className="button">
         <Icon name="add" />
@@ -50,7 +55,7 @@ export function PlanStep({ projects, openId, plan, corners, onCorners, onStraigh
         <input
           type="file"
           className="hidden"
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg,image/webp,application/json,.json"
           onChange={(event) => {
             const file = event.target.files?.[0]
             if (file) onAdd(file)
@@ -82,6 +87,13 @@ export function PlanStep({ projects, openId, plan, corners, onCorners, onStraigh
           ),
       )}
 
+      {open && isOwn(open) && (
+        <label className="named">
+          Name on pictures and videos
+          <Field value={open.name} maxLength={longestName} onDone={(typed) => typed.trim() && onRename(open.id, typed.trim())} />
+        </label>
+      )}
+
       {plan && open && isOwn(open) && (
         <>
           {Math.max(plan.width, plan.height) < 700 && (
@@ -97,6 +109,10 @@ export function PlanStep({ projects, openId, plan, corners, onCorners, onStraigh
           </div>
         </>
       )}
+
+      <button type="button" className="button" disabled={!open} onClick={() => onCopy(open!)}>
+        Make a copy to try changes on
+      </button>
 
       <button type="button" className="button main" disabled={!plan} onClick={onNext}>
         Check the rooms

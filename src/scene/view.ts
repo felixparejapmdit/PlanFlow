@@ -556,6 +556,12 @@ export function createView() {
       resize(size[0], size[1])
     },
 
+    /** Everything of the house there is to see, in its own style, for the 3D file. */
+    model() {
+      stage!.dress(main!.look, main!.light)
+      return { meshes: stage!.meshes(), light: main!.light }
+    },
+
     /** Draws one frame of a film at a size of its own. Copy it at once, because the next thing drawn replaces it. */
     take(film: Walk, frame: number, width: number, height: number, bare = false) {
       if (!stage) return canvas
