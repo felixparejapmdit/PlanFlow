@@ -1,18 +1,40 @@
 import type { Project } from '../layout/project.ts'
+import type { Plan } from '../plan/openPlan.ts'
+import { wholePicture, type Corner } from '../plan/straighten.ts'
 import { Icon } from './Icon.tsx'
 
 interface Props {
   projects: Project[]
   openId?: string
-  ready: boolean
+  plan?: Plan
+  /** The corners while the open picture is being cropped. */
+  corners?: Corner[]
+  onCorners: (corners?: Corner[]) => void
+  onStraighten: (corners: Corner[]) => void
   onChoose: (id: string) => void
   onAdd: (file: File) => void
   onRemove: (project: Project) => void
   onNext: () => void
 }
 
-export function PlanStep({ projects, openId, ready, onChoose, onAdd, onRemove, onNext }: Props) {
-  const isOwn = ({ picture }: Project) => typeof picture !== 'string'
+const isOwn = ({ picture }: Project) => typeof picture !== 'string'
+
+export function PlanStep({ projects, openId, plan, corners, onCorners, onStraighten, onChoose, onAdd, onRemove, onNext }: Props) {
+  if (corners) {
+    return (
+      <section className="panel">
+        <h1>Crop and straighten</h1>
+        <p>Drag the four corners so that they frame one floor, with its outer walls level. A photo taken at an angle is pulled flat.</p>
+        <button type="button" className="button main" onClick={() => onStraighten(corners)}>
+          Use this part
+        </button>
+        <button type="button" className="button" onClick={() => onCorners()}>
+          Cancel
+        </button>
+      </section>
+    )
+  }
+  const open = projects.find(({ id }) => id === openId)
   const groups: [string, Project[]][] = [
     ['Your plans', projects.filter(isOwn)],
     ['Or try a plan from 1921', projects.filter((one) => !isOwn(one))],
@@ -60,7 +82,23 @@ export function PlanStep({ projects, openId, ready, onChoose, onAdd, onRemove, o
           ),
       )}
 
-      <button type="button" className="button main" disabled={!ready} onClick={onNext}>
+      {plan && open && isOwn(open) && (
+        <>
+          {Math.max(plan.width, plan.height) < 700 && (
+            <p>This picture is small, so some walls may not be found. A larger one works better.</p>
+          )}
+          <div className="pair">
+            <button type="button" className="button" onClick={() => onCorners(wholePicture.map(([x, y]) => [0.05 + x * 0.9, 0.05 + y * 0.9]))}>
+              Crop and straighten
+            </button>
+            <button type="button" className="button" onClick={() => onStraighten([...wholePicture.slice(3), ...wholePicture.slice(0, 3)])}>
+              Turn
+            </button>
+          </div>
+        </>
+      )}
+
+      <button type="button" className="button main" disabled={!plan} onClick={onNext}>
         Check the rooms
       </button>
     </section>

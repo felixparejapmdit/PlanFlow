@@ -123,6 +123,28 @@ test('doors and windows are found, corrected and kept', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Kind of opening, Bedroom, bottom wall' })).toHaveValue('door')
 })
 
+test('one typed size sets all the others', async ({ page }) => {
+  await page.goto('.')
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.127, 0.278)
+  await tapPlan(page, 0.72, 0.568)
+  await expect(page.getByRole('heading', { name: '2 rooms, 2 to check' })).toBeVisible()
+  await page.getByRole('button', { name: 'Size', exact: true }).click()
+  await expect(page.getByText('These sizes are a guess')).toBeVisible()
+  await page.getByLabel('Sizes in').selectOption('feet')
+  await page.getByLabel('Width of Room 2').fill('13')
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Depth of Room 1')).toHaveValue(`11' 10"`) // the plan itself says 12 feet
+  await page.getByLabel('Width of Room 2').fill('wide')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Type a size such as')).toBeVisible()
+  await expect(page.getByLabel('Width of Room 2')).toHaveValue(`13' 0"`)
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Size', exact: true }).click()
+  await expect(page.getByLabel('Depth of Room 1')).toHaveValue(`11' 10"`)
+})
+
 test('changes can be undone one by one', async ({ page }) => {
   await page.goto('.')
   await page.getByRole('button', { name: 'Check the rooms' }).click()
@@ -237,6 +259,23 @@ test("a user's own plan is still there after a reload, until they remove it", as
   await reloadOnceSaved(page, 0)
   await expect(page.getByRole('radio', { name: 'Three-bedroom bungalow' })).toBeChecked()
   await expect(page.getByRole('radio', { name: 'gordon-two-bedrooms' })).toBeHidden()
+})
+
+test("a user's own picture can be cropped and turned", async ({ page }) => {
+  const shape = () => page.getByRole('img', { name: 'Floor plan' }).evaluate((plan: HTMLImageElement) => plan.naturalWidth / plan.naturalHeight)
+  await page.goto('.')
+  await page.getByLabel('Add your own plan').setInputFiles('public/samples/gordon-two-bedrooms.jpg')
+  await page.getByRole('button', { name: 'Crop and straighten' }).click()
+  for (const corner of ['Bottom left', 'Bottom right']) {
+    await page.getByRole('button', { name: `${corner} corner` }).focus()
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+ArrowUp')
+  }
+  await page.getByRole('button', { name: 'Use this part' }).click()
+  await expect.poll(shape).toBeCloseTo(1500 * 0.9 / (1585 * 0.45), 1)
+  await page.getByRole('button', { name: 'Turn' }).click()
+  await expect.poll(shape).toBeCloseTo((1585 * 0.45) / (1500 * 0.9), 1)
+  await page.reload()
+  await expect.poll(shape).toBeCloseTo((1585 * 0.45) / (1500 * 0.9), 1)
 })
 
 test('the app keeps working, and says so, when the device is full', async ({ page }) => {

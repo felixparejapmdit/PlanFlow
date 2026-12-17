@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import {
-  drawRoom, emptyLayout, placeRoom, roomName, suggest, tapWall, type Layout, type Opening, type Project, type Room,
+  drawRoom, emptyLayout, placeRoom, roomAt, roomName, suggest, tapWall, type Layout, type Opening, type Project, type Room,
 } from '../layout/project.ts'
 import { copyPicture, openPlan, type Plan } from '../plan/openPlan.ts'
 import type { Box } from '../plan/findRoom.ts'
+import type { Unit } from '../layout/size.ts'
 import { samples } from '../plan/samples.ts'
-import { useSaving, type Saved } from '../storage/projects.ts'
+import { straighten, type Corner } from '../plan/straighten.ts'
+import { useSaving, type Loaded } from '../storage/projects.ts'
+import { useRemembered } from '../storage/useRemembered.ts'
 import { CheckStep, type Stage } from './CheckStep.tsx'
+import { CropCanvas } from './CropCanvas.tsx'
 import { Icon } from './Icon.tsx'
 import { PlanCanvas } from './PlanCanvas.tsx'
 import { PlanStep } from './PlanStep.tsx'
@@ -40,23 +44,24 @@ function usePlan(picture?: Project['picture']) {
 
 interface Props {
   /** Plans kept on this device, the latest first. Null when the device refuses to keep anything. */
-  saved: Saved[] | null
+  saved: Loaded[] | null
 }
 
 export function App({ saved }: Props) {
   const latest = saved?.[0]
   const [projects, setProjects] = useState<Project[]>(() => {
     const own = (saved ?? []).filter(({ picture }) => typeof picture !== 'string')
-    return [...own, ...samples].map(({ id, name, picture }) => {
-      const { rooms = [], openings = [] } = saved?.find((one) => one.id === id) ?? emptyLayout
-      return { id, name, picture, layout: { rooms, openings }, earlier: [], message: '' }
-    })
+    const known = samples.map((sample) => ({ ...sample, layout: saved?.find(({ id }) => id === sample.id)?.layout ?? emptyLayout }))
+    return [...own, ...known].map((one) => ({ ...one, earlier: [], message: '' }))
   })
   const [openId, setOpenId] = useState<string | undefined>(latest?.id ?? samples[0].id)
-  const [step, setStep] = useState<'Plan' | 'Check'>(latest?.rooms?.length ? 'Check' : 'Plan')
+  const [step, setStep] = useState<'Plan' | 'Check'>(latest?.layout.rooms.length ? 'Check' : 'Plan')
   const [stage, setStage] = useState<Stage>('Rooms')
   const [pointed, setPointed] = useState<number>()
+  const [corners, setCorners] = useState<Corner[]>() // while the picture is being cropped
+  const [working, setWorking] = useState(false)
   const [unreadable, setUnreadable] = useState(false)
+  const [unit, setUnit] = useRemembered<Unit>('unit', navigator.language === 'en-US' ? 'feet' : 'metres')
   const { unsaved, erase } = useSaving(projects, saved !== null)
   const project = projects.find(({ id }) => id === openId)
   const { plan, failed } = usePlan(project?.picture)
@@ -70,8 +75,11 @@ export function App({ saved }: Props) {
       const after = next(old)
       return after.layout === old.layout ? after : { ...after, earlier: [...old.earlier, old.layout] }
     })
-  const changeLayout = (part: (layout: Layout) => Partial<Layout>, message = '') =>
-    change((old) => ({ ...old, message, layout: { ...old.layout, ...part(old.layout) } }))
+  const changeLayout = (part: (layout: Layout) => Partial<Layout> | undefined, message = '') =>
+    change((old) => {
+      const changed = part(old.layout)
+      return { ...old, message, layout: changed ? { ...old.layout, ...changed } : old.layout }
+    })
   const changeRooms = (part: (room: Room) => Partial<Room>, message?: string) =>
     changeLayout(({ rooms }) => ({ rooms: rooms.map((room) => ({ ...room, ...part(room) })) }), message)
   const changeOpenings = (part: (opening: Opening) => Partial<Opening>) =>
@@ -105,6 +113,7 @@ export function App({ saved }: Props) {
   const choose = (id?: string) => {
     change((old) => ({ ...old, selected: undefined, message: '' }))
     setStage('Rooms')
+    setCorners(undefined)
     setUnreadable(false)
     setOpenId(id)
   }
@@ -123,6 +132,17 @@ export function App({ saved }: Props) {
     }
   }
 
+  /** Replaces the open picture by a part of it. Rooms found on the old picture don't fit the new one. */
+  const crop = async (to: Corner[]) => {
+    if (!project || typeof project.picture === 'string') return
+    if (project.layout.rooms.length && !confirm("This picture's rooms will be cleared, because they won't fit the new picture. Go on?")) return
+    setCorners(undefined)
+    setWorking(true)
+    const picture = await straighten(project.picture, to)
+    update(project.id, (old) => ({ ...old, picture, layout: { ...emptyLayout }, earlier: [] }))
+    setWorking(false)
+  }
+
   const remove = ({ id, name }: Project) => {
     if (!confirm(`Remove “${name}” and its rooms from this device? This can't be undone.`)) return
     setProjects((all) => all.filter((one) => one.id !== id))
@@ -133,6 +153,7 @@ export function App({ saved }: Props) {
   const tap = async (x: number, y: number, reach: number) => {
     if (!plan) return
     if (stage === 'Doors and windows') return change((old) => tapWall(old, [x, y], reach))
+    if (stage === 'Size') return change((old) => ({ ...old, selected: roomAt(old.layout, [x, y])?.id }))
     change((old) => ({ ...old, message: 'Looking for the walls around that spot.' }))
     try {
       const { box, openings } = await plan.findRoom(x, y)
@@ -203,13 +224,20 @@ export function App({ saved }: Props) {
 
       <main>
         <div className="canvas">
-          {project && plan && (
+          {plan && corners && <CropCanvas plan={plan} corners={corners} onMove={setCorners} />}
+          {project && !failed && (working || !plan) && (
+            <p role="status" className="wait">
+              Opening the picture
+            </p>
+          )}
+          {project && plan && !corners && !working && (
             <PlanCanvas
               key={plan.url}
               plan={plan}
               name={project.name}
               layout={project.layout}
               stage={step === 'Check' ? stage : undefined}
+              unit={unit}
               selected={project.selected}
               pointed={pointed}
               onTap={tap}
@@ -233,7 +261,10 @@ export function App({ saved }: Props) {
           <PlanStep
             projects={projects}
             openId={openId}
-            ready={Boolean(plan)}
+            plan={working ? undefined : plan}
+            corners={corners}
+            onCorners={setCorners}
+            onStraighten={crop}
             onChoose={choose}
             onAdd={add}
             onRemove={remove}
@@ -243,8 +274,10 @@ export function App({ saved }: Props) {
           <CheckStep
             project={project}
             stage={stage}
+            unit={unit}
             saving={!unsaved}
             onStage={openStage}
+            onUnit={setUnit}
             onPoint={setPointed}
             onSelect={(selected) => change((old) => ({ ...old, selected }))}
             onRooms={changeRooms}

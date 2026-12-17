@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import type { Layout, Project } from '../layout/project.ts'
+import { emptyLayout, type Layout, type Project } from '../layout/project.ts'
 
 /** What stays on the device for each plan. Plans saved by an earlier version can lack the newer parts. */
-export type Saved = Pick<Project, 'id' | 'name' | 'picture'> & Partial<Layout> & { changed: number }
+type Saved = Pick<Project, 'id' | 'name' | 'picture'> & Partial<Layout> & { changed: number }
+export type Loaded = Pick<Project, 'id' | 'name' | 'picture' | 'layout'>
 
 /** Opens the device's storage for one action. iPhones can drop a connection that stays open in the background. */
 async function inStorage<Answer>(mode: IDBTransactionMode, act: (projects: IDBObjectStore) => IDBRequest<Answer>) {
@@ -22,9 +23,11 @@ async function inStorage<Answer>(mode: IDBTransactionMode, act: (projects: IDBOb
 }
 
 /** Every saved plan, the latest change first. */
-export async function loadProjects() {
+export async function loadProjects(): Promise<Loaded[]> {
   const saved = await inStorage<Saved[]>('readonly', (projects) => projects.getAll())
-  return saved.sort((a, b) => b.changed - a.changed)
+  return saved
+    .sort((a, b) => b.changed - a.changed)
+    .map(({ id, name, picture, changed: _, ...layout }) => ({ id, name, picture, layout: { ...emptyLayout, ...layout } }))
 }
 
 const saveProject = ({ id, name, picture, layout }: Project) =>

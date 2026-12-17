@@ -22,6 +22,8 @@ export interface Opening extends FoundOpening {
 export interface Layout {
   rooms: Room[]
   openings: Opening[]
+  /** Metres per picture pixel, once the user has typed a size they know. */
+  scale?: number
 }
 
 export const emptyLayout: Layout = { rooms: [], openings: [] }
@@ -48,6 +50,10 @@ function overlap(a: Box, b: Box) {
   const shared = area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])])
   return shared && shared / (area(a) + area(b) - shared)
 }
+
+/** The room at a spot. Where two overlap, the one found last lies on top. */
+export const roomAt = ({ rooms }: Layout, [x, y]: Room['tap']) =>
+  rooms.findLast(({ box: [left, top, right, bottom] }) => x > left && x < right && y > top && y < bottom)
 
 const nextId = (items: { id: number }[]) => Math.max(0, ...items.map(({ id }) => id)) + 1
 
@@ -100,9 +106,7 @@ const counted = (many: number, word: string) => `${many} ${word}${many === 1 ? '
 /** Adds the room a tap found. A tap on a room the user already has selects that room instead. */
 export function placeRoom(project: Project, [x, y]: Room['tap'], box: Box | null, found: FoundOpening[]): Project {
   const { rooms } = project.layout
-  const same =
-    rooms.findLast(({ box: [left, top, right, bottom] }) => x > left && x < right && y > top && y < bottom) ??
-    rooms.find((room) => box && overlap(room.box, box) > 0.7)
+  const same = roomAt(project.layout, [x, y]) ?? rooms.find((room) => box && overlap(room.box, box) > 0.7)
   if (same) {
     return { ...project, selected: same.id, message: `${roomName(same)} selected. Drag any edge that's off its wall.` }
   }

@@ -1,26 +1,30 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { metresPerPixel, readLength, writeLength, type Unit } from '../layout/size.ts'
 import { openingName, removeRoom, roomName, type Layout, type Opening, type Project, type Room } from '../layout/project.ts'
+import { Field } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 
-export const stages = ['Rooms', 'Doors and windows'] as const
+export const stages = ['Rooms', 'Doors and windows', 'Size'] as const
 export type Stage = (typeof stages)[number]
 
 interface Props {
   project: Project
   stage: Stage
+  unit: Unit
   saving: boolean
   onStage: (stage: Stage) => void
+  onUnit: (unit: Unit) => void
   onPoint: (id?: number) => void
   onSelect: (id: number) => void
   onRooms: (part: (room: Room) => Partial<Room>) => void
   onOpenings: (part: (opening: Opening) => Partial<Opening>) => void
-  onLayout: (part: (layout: Layout) => Partial<Layout>, message?: string) => void
+  onLayout: (part: (layout: Layout) => Partial<Layout> | undefined, message?: string) => void
   onDraw?: () => void
 }
 
 const usualNames = ['Living room', 'Dining room', 'Kitchen', 'Bedroom', 'Bathroom', 'Hall', 'Entrance', 'Office', 'Closet', 'Pantry', 'Laundry', 'Porch', 'Garage']
 
-export function CheckStep({ project, stage, saving, onStage, onPoint, onSelect, onRooms, onOpenings, onLayout, onDraw }: Props) {
+export function CheckStep({ project, stage, unit, saving, onStage, onUnit, onPoint, onSelect, onRooms, onOpenings, onLayout, onDraw }: Props) {
   const { layout, selected, message, missed } = project
   const { rooms, openings } = layout
 
@@ -91,19 +95,13 @@ export function CheckStep({ project, stage, saving, onStage, onPoint, onSelect, 
                       <span className={`tag${room.approved ? ' approved' : ''}`} aria-hidden="true">
                         {room.id}
                       </span>
-                      <input
-                        key={room.name}
-                        type="text"
+                      <Field
+                        value={room.name ?? ''}
                         list="usual-names"
-                        defaultValue={room.name}
                         placeholder={`Room ${room.id}`}
                         aria-label={`Name of room ${room.id}`}
                         maxLength={40}
-                        onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-                        onBlur={({ target }) => {
-                          const name = target.value.trim() || undefined
-                          if (name !== room.name) onRooms((one) => (one.id === room.id ? { name } : {}))
-                        }}
+                        onDone={(typed) => onRooms((one) => (one.id === room.id ? { name: typed.trim() || undefined } : {}))}
                       />
                     </>,
                     () => onRooms((one) => (one.id === room.id ? { approved: !one.approved } : {})),
@@ -122,7 +120,7 @@ export function CheckStep({ project, stage, saving, onStage, onPoint, onSelect, 
             Check the doors and windows
           </button>
         </>
-      ) : (
+      ) : stage === 'Doors and windows' ? (
         <>
           <h1>Check the doors and windows</h1>
           <p>PlanFlow marks where the walls are broken. Tap a mark to change it, or tap a wall to add one it missed.</p>
@@ -162,6 +160,57 @@ export function CheckStep({ project, stage, saving, onStage, onPoint, onSelect, 
               </ul>
             </div>
           )}
+          <button type="button" className="button main" disabled={!rooms.length} onClick={() => onStage('Size')}>
+            Set the real size
+          </button>
+        </>
+      ) : (
+        <>
+          <h1>Set the real size</h1>
+          <p>Type one size you know, and all the others follow.</p>
+          <p role="status" className="message">
+            {message ||
+              (!rooms.length
+                ? 'Tap your rooms first. Their sizes appear here.'
+                : !layout.scale && `These sizes are a guess. PlanFlow takes a usual door to be ${unit === 'metres' ? '80 cm' : writeLength(0.8, unit)} wide.`)}
+          </p>
+          <label className="unit">
+            Sizes in
+            <select value={unit} onChange={(event) => onUnit(event.target.value as Unit)}>
+              <option value="metres">metres</option>
+              <option value="feet">feet</option>
+            </select>
+          </label>
+          <ul className="rows sizes" onPointerLeave={() => onPoint()}>
+            {rooms.map((room) => {
+              const [left, top, right, bottom] = room.box
+              const size = (name: string, pixels: number) => (
+                <Field
+                  value={writeLength(pixels * metresPerPixel(layout), unit)}
+                  aria-label={`${name} of ${roomName(room)} in ${unit}`}
+                  onFocus={(event) => event.target.select()}
+                  onDone={(typed) => {
+                    const metres = readLength(typed, unit)
+                    onLayout(
+                      () => (metres ? { scale: metres / pixels } : undefined),
+                      metres ? 'All sizes now follow the one you typed.' : `Type a size such as ${writeLength(3.45, unit)}.`,
+                    )
+                  }}
+                />
+              )
+              return (
+                <Row key={room.id} selected={selected === room.id} onPoint={() => onPoint(room.id)} onSelect={() => selected !== room.id && onSelect(room.id)}>
+                  <span className="tag approved" aria-hidden="true">
+                    {room.id}
+                  </span>
+                  <span>{roomName(room)}</span>
+                  {size('Width', right - left)}
+                  <span aria-hidden="true">×</span>
+                  {size('Depth', bottom - top)}
+                </Row>
+              )
+            })}
+          </ul>
         </>
       )}
 

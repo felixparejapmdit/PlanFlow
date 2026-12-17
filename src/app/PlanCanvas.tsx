@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { moveSide, openingName, roomName, sideNames, throughWall, type Layout } from '../layout/project.ts'
+import { metresPerPixel, writeLength, type Unit } from '../layout/size.ts'
 import { snap, type Box, type Line } from '../plan/findRoom.ts'
 import type { Plan } from '../plan/openPlan.ts'
 import type { Stage } from './CheckStep.tsx'
@@ -10,6 +11,7 @@ interface Props {
   layout: Layout
   /** What's being checked. Without it the plan is only shown. */
   stage?: Stage
+  unit: Unit
   /** The room or opening whose edges can be moved. */
   selected?: number
   /** The one to point out while the pointer is on it in the list. */
@@ -17,6 +19,15 @@ interface Props {
   /** Called with a spot in picture pixels, and how far off a fingertip may be. */
   onTap: (x: number, y: number, reach: number) => void
   onReshape: (id: number, box: Box) => void
+}
+
+/** An edge that the pointer holds. Which one it is, and the lines it can snap to, follow once the drag has begun. */
+interface Held {
+  start: [number, number]
+  sides: number[]
+  side?: number
+  lines: Line[]
+  asked?: Promise<void>
 }
 
 /** The room or opening being shaped: which of its sides move, and how far they can go. */
@@ -31,17 +42,17 @@ interface Chosen {
   snaps: boolean
 }
 
-const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+export const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
 const shape = ([left, top, right, bottom]: Box) => ({ x: left, y: top, width: right - left, height: bottom - top })
 
-export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap, onReshape }: Props) {
+export function PlanCanvas({ plan, name, layout, stage, unit, selected, pointed, onTap, onReshape }: Props) {
   const { width, height } = plan
   const size = Math.max(width, height)
   const sheet = useRef<HTMLDivElement>(null)
   const [cross, setCross] = useState<[number, number] | null>(null)
   const [moving, setMoving] = useState<Box>() // the chosen box while one of its edges is being dragged
-  const grab = useRef<{ start: [number, number]; sides: number[]; side?: number; lines: Line[] }>(null)
+  const grab = useRef<Held>(null)
   const [earlier] = useState(() => new Set(layout.rooms.map(({ id }) => id))) // only newly found rooms grow into place
 
   const chosen = ((): Chosen | undefined => {
@@ -50,7 +61,7 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
       const free = { sides: [0, 1, 2, 3], limits: [0, 0, width, height] satisfies Box, smallest: size / 50, snaps: true }
       return room && { ...room, ...free, label: roomName(room) }
     }
-    const opening = stage && layout.openings.find(({ id }) => id === selected)
+    const opening = stage === 'Doors and windows' && layout.openings.find(({ id }) => id === selected)
     if (!opening) return
     const { box, room } = throughWall(layout, opening)
     const { kind, place } = openingName(layout, opening)
@@ -89,9 +100,7 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
   }
 
   /** The chosen box with the held edge under the pointer, or on a drawn line close by. Nothing while it could still be a tap. */
-  const follow = (event: PointerEvent, { box, limits, smallest, snaps }: Chosen) => {
-    const held = grab.current
-    if (!held) return
+  const follow = (held: Held, event: PointerEvent, { box, limits, smallest, snaps }: Chosen) => {
     const [x, y] = spot(event)
     const moved = [x - held.start[0], y - held.start[1]]
     if (held.side === undefined) {
@@ -99,7 +108,9 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
       // Near a corner or in a tiny room two edges are in reach, and the direction of the drag tells which one is meant.
       const upright = Math.abs(moved[1]) > Math.abs(moved[0])
       held.side = held.sides.find((side) => (side % 2 === 1) === upright) ?? held.sides[0]
-      if (snaps) plan.findLines(box, held.side).then((lines) => (held.lines = lines), () => {}) // without lines it just doesn't snap
+      if (snaps) {
+        held.asked = plan.findLines(box, held.side).then((lines) => void (held.lines = lines), () => {}) // without lines it just doesn't snap
+      }
     }
     const at = box[held.side] + moved[held.side % 2]
     return moveSide(box, held.side, snap(held.lines, at, 12 * screenPixel()), limits, smallest)
@@ -110,10 +121,15 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
     setMoving(undefined)
   }
 
-  const drop = (event: PointerEvent, one: Chosen) => {
-    const box = follow(event, one)
-    if (!box && grab.current) tap(spot(event)) // a tap beside an edge means the same as anywhere else
-    if (box?.some((at, side) => at !== one.box[side])) onReshape(one.id, box)
+  const drop = async (event: PointerEvent, one: Chosen) => {
+    const held = grab.current
+    grab.current = null
+    if (!held) return
+    follow(held, event, one)
+    await held.asked // a quick drag can end before the lines are known
+    const box = follow(held, event, one)
+    if (!box) tap(spot(event)) // a tap beside an edge means the same as anywhere else
+    else if (box.some((at, side) => at !== one.box[side])) onReshape(one.id, box)
     endDrag()
   }
 
@@ -133,8 +149,8 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
     height: `${((bottom - top) / height) * 100}%`,
   })
 
-  const state = (id: number, approved: boolean, of: Stage) => {
-    const here = stage === of
+  const state = (id: number, approved: boolean, opening = false) => {
+    const here = stage && opening === (stage === 'Doors and windows')
     return [approved && 'approved', here && (pointed ?? selected) === id && 'selected', here && moving && id === selected && 'moving']
   }
 
@@ -145,7 +161,7 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
         {rooms.map(({ id, box, tap, approved }) => (
           <g
             key={id}
-            className={['room', !earlier.has(id) && 'new', ...state(id, approved, 'Rooms')].filter(Boolean).join(' ')}
+            className={['room', !earlier.has(id) && 'new', ...state(id, approved)].filter(Boolean).join(' ')}
             style={{ transformOrigin: `${tap[0]}px ${tap[1]}px` }}
           >
             <rect className="halo" {...shape(box)} />
@@ -163,7 +179,7 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
             gap: '',
           }[opening.kind]
           return (
-            <g key={opening.id} className={['opening', ...state(opening.id, opening.approved, 'Doors and windows')].filter(Boolean).join(' ')}>
+            <g key={opening.id} className={['opening', ...state(opening.id, opening.approved, true)].filter(Boolean).join(' ')}>
               <rect className="edge" {...shape(box)} />
               <path className="edge" d={symbol} />
             </g>
@@ -178,7 +194,11 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
           style={{ ...place(box), width: undefined, height: undefined }}
           aria-hidden="true"
         >
-          {stage === 'Doors and windows' && name ? name : id}
+          {stage === 'Size' && (pointed ?? selected) === id
+            ? [box[2] - box[0], box[3] - box[1]].map((pixels) => writeLength(pixels * metresPerPixel(layout), unit)).join(' × ')
+            : stage === 'Doors and windows' && name
+              ? name
+              : id}
         </span>
       ))}
       {stage && (
@@ -186,11 +206,13 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
           className="target"
           role="application"
           tabIndex={0}
-          aria-label={
-            stage === 'Rooms'
-              ? 'Floor plan. Move the crosshair with the arrow keys, then press Enter to find the room there. Tab moves on to the edges of the chosen room.'
-              : 'Floor plan. Move the crosshair with the arrow keys, then press Enter on a wall to choose or add an opening. Tab moves on to its ends.'
-          }
+          aria-label={`Floor plan. Move the crosshair with the arrow keys, then press Enter ${
+            {
+              Rooms: 'to find the room there. Tab moves on to the edges of the chosen room.',
+              'Doors and windows': 'on a wall to choose or add an opening. Tab moves on to its ends.',
+              Size: 'to choose the room there.',
+            }[stage]
+          }`}
           onClick={(event) => tap(spot(event))}
           onPointerMove={(event) => setCross(spot(event))}
           onPointerLeave={() => setCross(null)}
@@ -216,7 +238,7 @@ export function PlanCanvas({ plan, name, layout, stage, selected, pointed, onTap
                 aria-valuenow={share}
                 aria-valuetext={`${share}% ${side % 2 ? 'down' : 'across'} the plan`}
                 onPointerDown={startDrag}
-                onPointerMove={(event) => setMoving(follow(event, chosen))}
+                onPointerMove={(event) => grab.current && setMoving(follow(grab.current, event, chosen))}
                 onPointerUp={(event) => drop(event, chosen)}
                 onPointerCancel={endDrag}
                 onTouchEnd={(event) => event.preventDefault()} // a short drag would count as a tap too

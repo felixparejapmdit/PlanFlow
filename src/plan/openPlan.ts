@@ -12,9 +12,11 @@ export interface Plan {
   close: () => void
 }
 
-const largest = 2000 // pixels on the longer side: sharp enough to read, small enough for a phone
+// Pixels on the longer side. Reading needs less than what is kept, because cropping a photo later uses up some of it.
+const kept = 4000
+const read = 2000
 
-async function draw(file: Blob) {
+export async function draw(file: Blob, largest = kept) {
   const picture = await createImageBitmap(file)
   const scale = Math.min(1, largest / Math.max(picture.width, picture.height))
   const canvas = document.createElement('canvas')
@@ -33,8 +35,9 @@ async function draw(file: Blob) {
  * Makes the copy of a user's picture that PlanFlow keeps.
  * Redrawing it turns photos upright and leaves out hidden details such as where they were taken.
  */
-export async function copyPicture(file: Blob): Promise<ArrayBuffer> {
-  const { canvas } = await draw(file)
+export const copyPicture = async (file: Blob) => keep((await draw(file)).canvas)
+
+export async function keep(canvas: HTMLCanvasElement) {
   const copy = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9))
   if (!copy) throw new Error('The picture could not be redrawn')
   return copy.arrayBuffer()
@@ -44,7 +47,7 @@ export async function copyPicture(file: Blob): Promise<ArrayBuffer> {
 export async function openPlan(picture: string | ArrayBuffer): Promise<Plan> {
   const file =
     typeof picture === 'string' ? await (await fetch(picture)).blob() : new Blob([picture], { type: 'image/jpeg' })
-  const { canvas, context } = await draw(file)
+  const { canvas, context } = await draw(file, read)
   const { width, height } = canvas
   const pixels = context.getImageData(0, 0, width, height)
 

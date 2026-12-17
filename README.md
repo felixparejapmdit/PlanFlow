@@ -9,10 +9,12 @@ This is an early version. Today it finds the rooms, doors and windows on a plan.
 ## What works now
 
 - Open a JPG or PNG plan, a photo of one, or one of four sample plans from 1921.
+- Crop, turn and straighten your own picture. A photo taken at an angle is pulled flat.
 - Tap once in a room, and PlanFlow finds the walls around it.
 - Drag an edge that is off its wall. It snaps to the nearest wall, and the arrow keys work too.
 - Draw a room by hand where a tap finds nothing, and give rooms their names.
 - Check the doors and windows it marked. Tap a mark to change it, or tap a wall to add one.
+- Type one size you know, in metres or feet, and every other room follows.
 - Undo any change.
 - Close the page and come back later. Your work is saved on your device as you go.
 - Install it on a phone or computer, and use it without a connection.
