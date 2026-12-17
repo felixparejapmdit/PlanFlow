@@ -19,7 +19,7 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 |---|---|
 | 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
 | 1. Trace | Built. Crop and straighten, rooms, doors and windows, names, real sizes, undo and saving all work. Still to do is the test on ten real plans |
-| 2. Walk | Built. The 3D house, furniture, daylight, both ways to walk and the MP4 video work in Chrome and Edge on a computer. Still to try in Safari, Firefox and on phones |
+| 2. Walk | Built. The 3D house, furniture, daylight, both ways to walk and the MP4 video work in Chrome, Edge and Firefox on a computer. Still to try in Safari and on phones |
 | 3. Finish | Not started |
 | 4. Optional extras | Not started |
 

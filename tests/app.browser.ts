@@ -385,7 +385,7 @@ test('a room without a door says so, and a plan without rooms has no house', asy
 })
 
 test('the walk becomes a video with the plan and the label in it', async ({ page, baseURL }) => {
-  test.setTimeout(240_000) // computers without a graphics card draw slowly
+  test.setTimeout(300_000)
   const { rooms, openings } = layoutOf('radford-bungalow')
   await openTraced(page, baseURL, { rooms: rooms.slice(0, 1), openings: openings.filter(({ room }) => room === 1) })
   await page.getByRole('button', { name: 'Export', exact: true }).click()
@@ -420,7 +420,7 @@ test('the walk becomes a video with the plan and the label in it', async ({ page
   expect(Math.min(...colours[1])).toBeLessThan(235)
 
   const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
-  expect(download.suggestedFilename()).toBe('Three-bedroom bungalow walkthrough.mp4')
+  expect(download.suggestedFilename()).toMatch(/^Three-bedroom[ _]bungalow[ _]walkthrough\.mp4$/) // Safari on Linux leaves no spaces
   const input = new Input({ source: new BufferSource(await readFile(await download.path())), formats: ALL_FORMATS })
   const track = (await input.getPrimaryVideoTrack())!
   expect((await track.computePacketStats()).packetCount).toBe(frames)

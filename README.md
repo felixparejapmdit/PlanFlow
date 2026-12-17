@@ -23,7 +23,7 @@ This is an early version. It finds the rooms, doors and windows on a plan, build
 - Close the page and come back later. Your work is saved on your device as you go.
 - Install it on a phone or computer, and use it without a connection.
 
-Chrome and Edge on a computer are known to make the video. Safari, Firefox and phones are still to be tried, and a browser that can't do it says so.
+Chrome, Edge and Firefox on a computer are known to make the video. Safari and phones are still to be tried, and a browser that can't do it says so.
 
 The [full plan](docs/PLAN.md) covers what comes next and why.
 

@@ -5,7 +5,8 @@ export default defineConfig({
   testDir: 'tests',
   testMatch: '*.browser.ts',
   forbidOnly: Boolean(process.env.CI),
-  expect: { timeout: 15_000 }, // the 3D view needs a while on slow computers
+  timeout: 120_000, // computers without a graphics card draw the 3D view slowly
+  expect: { timeout: 15_000 },
   use: { baseURL: 'http://localhost:4173/PlanFlow/', trace: 'retain-on-failure' },
   webServer: {
     command: 'npm run build && npm run preview -- --strictPort',
