@@ -16,13 +16,10 @@ interface Props {
   nameOf: (room: number) => string
 }
 
-/** The house in 3D, with the guided walk under it like a film. */
-export function HouseView({ view, walk, nameOf }: Props) {
+/** The house in 3D, as large as the space there is for it. */
+export function HouseCanvas({ view }: { view: View }) {
   const host = useRef<HTMLDivElement>(null)
-  const { place, playing, frame, lighting } = useMoment(view)
-  const end = Math.max(1, walk.frames.length / 3 - 1)
-  const here = walk.stops.findLast((stop) => stop.frame <= frame + fps) ?? walk.stops[0]
-
+  const { place } = useMoment(view)
   useEffect(() => {
     const { canvas } = view
     Object.assign(canvas, { tabIndex: 0, role: 'application' })
@@ -41,10 +38,18 @@ export function HouseView({ view, walk, nameOf }: Props) {
         ? 'The house in 3D, from above. Turn it with the arrow keys.'
         : 'The house in 3D, from inside. Walk with the up and down arrow keys, and turn with left and right.'
   }, [view, place])
+  return <div ref={host} className="house" />
+}
+
+/** The house in 3D, with the guided walk under it like a film. */
+export function HouseView({ view, walk, nameOf }: Props) {
+  const { place, playing, frame, lighting } = useMoment(view)
+  const end = Math.max(1, walk.frames.length / 3 - 1)
+  const here = walk.stops.findLast((stop) => stop.frame <= frame + fps) ?? walk.stops[0]
 
   return (
     <>
-      <div ref={host} className="house" />
+      <HouseCanvas view={view} />
       <div className="stages places" role="group" aria-label="Where to look from">
         <button type="button" aria-pressed={place === 'above'} onClick={view.goAbove}>
           From above

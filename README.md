@@ -4,7 +4,7 @@ Turn a floor plan into a 3D house you can walk through. PlanFlow is free and ope
 
 **[Open PlanFlow](https://felixparejapmdit.github.io/PlanFlow/)**
 
-This is an early version. It finds the rooms, doors and windows on a plan, builds the house in 3D with furniture and daylight, walks you through it, and saves the walk as a video. Choosing a style and moving the furniture come next.
+This is an early version. It finds the rooms, doors and windows on a plan, and builds the house in 3D with furniture and daylight. You walk through it, choose a style, move the furniture, and save the walk as a video.
 
 ## What works now
 
@@ -18,6 +18,9 @@ This is an early version. It finds the rooms, doors and windows on a plan, build
 - Build the house in 3D. Turn it from above, or tap a room to step inside.
 - Play a walk through the rooms. Change the order, drag the stops on the plan, or leave rooms out.
 - Walk around freely. Drag to look, tap the floor to go there, or use the arrow keys.
+- Pick one of three styles or a plain white model, and compare two of them side by side.
+- Move, turn, remove or add furniture. Drag a piece on the plan of its room, or use the arrow keys.
+- Save a sharp picture of any view, with the plan and the label in it.
 - Save the walk as an MP4 video, upright, wide or square, up to 60 seconds long. The original plan and the words "Computer-generated 3D view" are in every frame.
 - Undo any change.
 - Close the page and come back later. Your work is saved on your device as you go.

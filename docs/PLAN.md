@@ -20,7 +20,7 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 | 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
 | 1. Trace | Built. Crop and straighten, rooms, doors and windows, names, real sizes, undo and saving all work. Still to do is the test on ten real plans |
 | 2. Walk | Built. The 3D house, furniture, daylight, both ways to walk and the MP4 video work in Chrome, Edge and Firefox on a computer. Still to try in Safari and on phones |
-| 3. Finish | Not started |
+| 3. Finish | Under way. Styles, moving furniture, the room gallery and stills work. Next are the 3D file, the project file, the Blender script and the accessibility check |
 | 4. Optional extras | Not started |
 
 All five [first build steps](#5-milestones-and-first-build-steps) are done.
@@ -67,7 +67,7 @@ Two results changed the design. Boxes used to slip out through doorways, so the 
 | 1. Plan | Adds a JPG, PNG or photo, or opens a sample | Straightens, crops and checks sharpness |
 | 2. Check | Taps once in each room, drags wrong edges, sets one known length | Finds room edges, fills in walls, suggests doors and windows |
 | 3. Walk | Draws one line through the rooms | Builds the 3D house, adds a stop per room |
-| 4. Rooms | Picks a style, moves furniture, compares stills | Makes one still per room |
+| 4. Style | Picks a style, moves furniture, compares two styles | Shows every room from its best side, and saves any view as a still |
 | 5. Export | Picks a shape and length | Saves the MP4 with the label and original plan |
 
 | Version 1 | Later and optional | Not planned |
@@ -111,7 +111,7 @@ All text pairs pass the 4.5 to 1 contrast minimum. The typeface is Barlow, with 
 ```
 Desktop, Check step
 +------------------------------------------------------------------+
-| PlanFlow   Elm House      Plan   [CHECK]   Walk   Rooms   Export |
+| PlanFlow   Elm House      Plan   [CHECK]   Walk   Style   Export |
 +--------------------------------------------+---------------------+
 |                                            | 7 rooms             |
 |   +-----------+ +------+ +------------+    | Living    5.3 x 3.9 |
@@ -148,7 +148,7 @@ Phone, Walk step
 - **Check, openings:** tapping a wall adds a door, window or gap. Suggestions stay amber until confirmed, and untraced space is hatched so missed rooms stand out.
 - **Walk:** the line runs through doorways, and dragging a stop updates the camera view live. A section that crosses a wall turns dashed red and offers "Go through the door".
 - **3D view:** users orbit, lift the ceiling, or tap a room to jump there. The walls rise from the plan once, the only showpiece animation.
-- **Rooms:** a slider compares two styles, or the plain model with the finished look.
+- **Style:** a slider compares two styles, or the plain model with the finished look. Furniture is moved on the plan of its room, and the 3D view follows.
 - **Export:** every frame is laid out like an architect's sheet, with the plan and its route next to the 3D view. The video opens on the bare plan, and the house rises out of it. Progress shows real frame counts with a cancel button. The label and plan are always on.
 - **Accessibility:** tapping and arrow keys can replace dragging, and a stop list mirrors the route. Colour always comes with words or an icon, touch targets are at least 44 pixels, and reduced motion is respected.
 
@@ -178,7 +178,7 @@ Blender script on the user's computer
 | Plan canvas | SVG | Every room and stop can be tapped or focused |
 | 3D | three.js directly | One scene builder feeds the view, the video and the 3D file |
 | Walls | Own code | Rooms and openings cut the house into blocks, and what's left is wall |
-| Daylight | Own code in a worker | Worked out once per house and style, so phones only have to draw it |
+| Daylight | Own code in a worker | Worked out once per house and style, so phones only have to draw it. Moving furniture relights one room |
 | Video | [Mediabunny](https://github.com/Vanilagy/mediabunny) | Writes MP4 with the browser's own encoder |
 | Storage | IndexedDB, without a library | Keeps projects available offline, and needs only one small function |
 | Install and offline | vite-plugin-pwa | Standard setup is enough |

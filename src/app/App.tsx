@@ -17,12 +17,13 @@ import { HouseView } from './HouseView.tsx'
 import { PlanCanvas } from './PlanCanvas.tsx'
 import { PlanStep } from './PlanStep.tsx'
 import { nameIn } from './RouteMap.tsx'
+import { StyleStep } from './StyleStep.tsx'
 import { ThemeSwitch } from './ThemeSwitch.tsx'
 import { UpdateNotice } from './UpdateNotice.tsx'
 import { useHouse } from './useHouse.ts'
 import { WalkStep } from './WalkStep.tsx'
 
-const steps = ['Plan', 'Check', 'Walk', 'Rooms', 'Export'] as const
+const steps = ['Plan', 'Check', 'Walk', 'Style', 'Export'] as const
 
 function usePlan(picture?: Project['picture']) {
   const [opened, setOpened] = useState<{ picture: Project['picture']; plan?: Plan }>()
@@ -60,7 +61,7 @@ export function App({ saved }: Props) {
     return [...own, ...known].map((one) => ({ ...one, earlier: [], message: '' }))
   })
   const [openId, setOpenId] = useState<string | undefined>(latest?.id ?? samples[0].id)
-  const [step, setStep] = useState<'Plan' | 'Check' | 'Walk' | 'Export'>(latest?.layout.rooms.length ? 'Check' : 'Plan')
+  const [step, setStep] = useState<(typeof steps)[number]>(latest?.layout.rooms.length ? 'Check' : 'Plan')
   const [stage, setStage] = useState<Stage>('Rooms')
   const [pointed, setPointed] = useState<number>()
   const [corners, setCorners] = useState<Corner[]>() // while the picture is being cropped
@@ -70,8 +71,8 @@ export function App({ saved }: Props) {
   const { unsaved, erase } = useSaving(projects, saved !== null)
   const project = projects.find(({ id }) => id === openId)
   const { plan, failed } = usePlan(project?.picture)
-  const { view, home, stops, walk, paper } = useHouse(project?.layout, plan, step === 'Walk' || step === 'Export')
-  const canUndo = (step === 'Check' || step === 'Walk') && project !== undefined && project.earlier.length > 0
+  const { view, home, look, stops, walk, paper } = useHouse(project?.layout, plan, step)
+  const canUndo = ['Check', 'Walk', 'Style'].includes(step) && project !== undefined && project.earlier.length > 0
 
   const update = (id: string | undefined, next: (project: Project) => Project) =>
     setProjects((all) => all.map((one) => (one.id === id ? next(one) : one)))
@@ -196,6 +197,13 @@ export function App({ saved }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  const undoButton = canUndo && (
+    <button type="button" className="button undo" onClick={undo}>
+      <Icon name="undo" />
+      Undo
+    </button>
+  )
+
   return (
     <div className="app">
       <header className="bar">
@@ -207,16 +215,9 @@ export function App({ saved }: Props) {
           <ol>
             {steps.map((name) => (
               <li key={name}>
-                {name !== 'Rooms' ? (
-                  <button type="button" aria-current={step === name ? 'step' : undefined} onClick={() => setStep(name)}>
-                    {name}
-                  </button>
-                ) : (
-                  <span>
-                    {name}
-                    <span className="hidden"> is still being built</span>
-                  </span>
-                )}
+                <button type="button" aria-current={step === name ? 'step' : undefined} onClick={() => setStep(name)}>
+                  {name}
+                </button>
               </li>
             ))}
           </ol>
@@ -232,6 +233,10 @@ export function App({ saved }: Props) {
       <main>
         {step === 'Export' && project && home && view && paper ? (
           <ExportStep name={project.name} home={home} view={view} stops={stops!} paper={paper} />
+        ) : step === 'Style' && project && plan && home && view && paper ? (
+          <StyleStep key={project.id} project={project} plan={plan} home={home} look={look} view={view} paper={paper} onLayout={(part, message) => changeLayout(() => part, message)} onNext={() => setStep('Export')}>
+            {undoButton}
+          </StyleStep>
         ) : (
           <>
             <div className="canvas">
@@ -266,12 +271,7 @@ export function App({ saved }: Props) {
                   onReshape={reshape}
                 />
               )}
-              {canUndo && (
-                <button type="button" className="button undo" onClick={undo}>
-                  <Icon name="undo" />
-                  Undo
-                </button>
-              )}
+              {undoButton}
               {(failed || unreadable) && (
                 <p role="alert" className="failed">
                   PlanFlow couldn't open that file. Choose a JPG or PNG picture of a plan.
@@ -302,10 +302,10 @@ export function App({ saved }: Props) {
                   walk={walk}
                   stops={stops!}
                   onWalk={(next, message) => changeLayout(() => ({ walk: next }), message)}
-                  onNext={() => setStep('Export')}
+                  onNext={() => setStep('Style')}
                 />
               )
-            ) : step === 'Walk' || step === 'Export' ? (
+            ) : step !== 'Check' ? (
               <section className="panel">
                 <h1>There's no house yet</h1>
                 <p>It's built from the rooms on your plan, so tap those first.</p>

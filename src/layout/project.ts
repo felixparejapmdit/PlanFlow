@@ -1,5 +1,6 @@
 import type { FoundOpening } from '../plan/findOpenings.ts'
 import type { Box } from '../plan/findRoom.ts'
+import type { Piece } from '../scene/furniture.ts'
 
 export interface Room {
   id: number
@@ -26,6 +27,10 @@ export interface Layout {
   scale?: number
   /** The rooms to walk through, and where to stop in them in picture pixels. Without it PlanFlow plans the walk. */
   walk?: { room: number; at?: Room['tap'] }[]
+  /** The style of the house. */
+  look?: string
+  /** The furniture of rooms that people furnished themselves, by the number of the room. PlanFlow does the others. */
+  furniture?: Record<number, Piece[]>
 }
 
 export const emptyLayout: Layout = { rooms: [], openings: [] }
@@ -127,9 +132,11 @@ export function placeRoom(project: Project, [x, y]: Room['tap'], box: Box | null
   }
 }
 
-export function removeRoom({ rooms, openings, walk, ...rest }: Layout, id: number): Layout {
+export function removeRoom({ rooms, openings, walk, furniture, ...rest }: Layout, id: number): Layout {
+  const { [id]: _, ...others } = furniture ?? {}
   return {
     ...rest,
+    furniture: furniture && others,
     rooms: rooms.filter((room) => room.id !== id),
     openings: openings.filter(({ room }) => room !== id),
     walk: walk?.filter(({ room }) => room !== id),

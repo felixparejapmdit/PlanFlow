@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { decode } from 'jpeg-js'
 import { ALL_FORMATS, BufferSource, Input } from 'mediabunny'
 import { layoutOf } from './labelledPlans.ts'
 
@@ -49,6 +50,12 @@ async function openTraced(page: Page, baseURL = '', change: object = {}) {
     })
   }, JSON.stringify(record)) // which leaves out everything that's undefined
   await page.reload()
+}
+
+/** The bungalow with only its first room, which is much less work for a computer without a graphics card. */
+const oneRoom = () => {
+  const { rooms, openings } = layoutOf('radford-bungalow')
+  return { rooms: rooms.slice(0, 1), openings: openings.filter(({ room }) => room === 1) }
 }
 
 /** How far across or down the plan an edge of room 1 is, in percent. */
@@ -377,17 +384,50 @@ test('a room without a door says so, and a plan without rooms has no house', asy
   const { openings } = layoutOf('radford-bungalow')
   await openTraced(page, baseURL, { openings: openings.filter(({ kind }) => kind === 'window'), walk: [{ room: 1 }, { room: 2 }] })
   await page.getByRole('button', { name: 'Walk', exact: true }).click()
-  await expect(page.getByText('No way in. Add a door or gap in Check.')).toHaveCount(1)
+  await expect(page.getByText('No way in. Add a door or gap in Check, or clear the way in Style.')).toHaveCount(1)
   await page.getByRole('button', { name: 'Plan', exact: true }).click()
   await page.getByText('House with two porches').click()
   await page.getByRole('button', { name: 'Walk', exact: true }).click()
   await expect(page.getByRole('heading', { name: "There's no house yet" })).toBeVisible()
 })
 
+test('a room gets a style and other furniture, keeps them, and is saved as a picture', async ({ page, baseURL }) => {
+  await openTraced(page, baseURL, oneRoom())
+  await page.getByRole('button', { name: 'Style', exact: true }).click()
+  await page.getByRole('button', { name: 'Modern' }).click()
+  const bed = page.getByRole('button', { name: /^Double bed/ })
+  const before = await bed.boundingBox()
+  await bed.press('ArrowRight')
+  await expect(page.getByText('Double bed moved.')).toBeVisible()
+  expect((await bed.boundingBox())!.x).toBeGreaterThan(before!.x + 2)
+  await page.getByLabel('Piece to add').selectOption('Armchair')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Turn' }).click()
+  await expect(page.getByText('Armchair turned.')).toBeVisible()
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Style', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Modern' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /^Armchair/ })).toHaveCount(1)
+
+  await page.getByLabel('Compare styles').selectOption('Next to Plain')
+  const line = page.getByRole('slider', { name: 'Modern to the left of this line, Plain to the right' })
+  await line.press('ArrowLeft')
+  await expect(line).toHaveAttribute('aria-valuenow', '45')
+
+  await page.getByLabel('Shape of the picture').selectOption('Square')
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save picture' }).click()])
+  expect(download.suggestedFilename()).toMatch(/^Three-bedroom[ _]bungalow,[ _]first[ _]bedroom\.jpg$/)
+  const { width, height, data } = decode(await readFile(await download.path()), { useTArray: true })
+  expect([width, height]).toEqual([2160, 2160])
+  const darkest = (x: number, y: number) => Math.min(...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3))
+  expect(darkest(40, 810)).toBeGreaterThan(240) // the corner with the label is white
+  expect(darkest(1400, 1800)).toBeLessThan(235) // and the room under it isn't
+})
+
 test('the walk becomes a video with the plan and the label in it', async ({ page, baseURL, browserName }) => {
   test.setTimeout(300_000)
-  const { rooms, openings } = layoutOf('radford-bungalow')
-  await openTraced(page, baseURL, { rooms: rooms.slice(0, 1), openings: openings.filter(({ room }) => room === 1) })
+  await openTraced(page, baseURL, oneRoom())
   await page.getByRole('button', { name: 'Export', exact: true }).click()
   await page.getByRole('button', { name: 'Square' }).click()
   const make = page.getByRole('button', { name: 'Make the video' })

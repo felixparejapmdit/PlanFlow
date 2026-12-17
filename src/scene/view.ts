@@ -1,13 +1,13 @@
-import { ACESFilmicToneMapping, MathUtils, PCFShadowMap, PerspectiveCamera, Raycaster, Spherical, Vector2, Vector3, WebGLRenderer } from 'three'
+import { ACESFilmicToneMapping, BufferAttribute, MathUtils, PCFShadowMap, PerspectiveCamera, Raycaster, Spherical, Vector2, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { explorer, eyes, fps, nearest, opening, poseAt, turnTo, type Pose, type Walk } from '../path/route.ts'
 import { blockersOf, type Piece } from './furniture.ts'
 import { ceiling, isIn, type House } from './house.ts'
-import type { Light, Points } from './light.ts'
+import type { Light } from './light.ts'
 import { shineOf, type Look } from './looks.ts'
 import { coverFurniture, readKit, type Kit } from './models.ts'
-import { buildStage, makeProps, makeShine, type Paper, type Stage } from './stage.ts'
-import { coverHouse, floorOf } from './surfaces.ts'
+import { buildStage, makeProps, makeShine, type Daylight, type Paper, type Stage } from './stage.ts'
+import { coverHouse, floorOf, pack, type Part } from './surfaces.ts'
 
 export interface Home {
   house: House
@@ -16,6 +16,10 @@ export interface Home {
 
 /** What the view is showing right now. */
 export interface Moment {
+  /** The house there is to see, once there's something to see. */
+  house?: House
+  /** What's in sight with its own daylight. */
+  shown?: { home: Home; look: Look }
   place: 'above' | 'inside'
   playing: boolean
   /** How far the guided walk is, also while the camera has left it. */
@@ -60,12 +64,18 @@ export function createView() {
   const still = matchMedia('(prefers-reduced-motion: reduce)')
 
   let home: Home | undefined
+  let wanted: { home: Home; parts: Part[] } | undefined // what to show as soon as its light is there
   let paper: Paper | undefined
   let stage: Stage | undefined
+  let main: { look: Look; light?: Daylight } | undefined
+  let other: typeof main // a second style, to the right of `cut`
+  let cut = 0.5
   let walk: Walk | undefined
   let expected: number | undefined // the stop to go to when the walk has changed
   let around: ReturnType<typeof explorer> | undefined
+  const guide = () => (around ??= explorer(home!.house, home!.furniture))
   let tilt = usualTilt
+  let size = [0, 0] // of the canvas on the page
   let overview = new Vector3() // where the camera was before it went inside
   let turned = false // the user has turned the house, so it isn't put back in the middle
 
@@ -101,9 +111,16 @@ export function createView() {
     else last = 0
   }
   function draw(by = camera) {
-    if (!stage) return
+    if (!stage || !main) return
     stage.goInside(by.position.y < ceiling)
+    stage.dress(main.look, main.light)
     renderer.render(stage.scene, by)
+    if (!other || by !== camera) return
+    stage.dress(other.look, other.light)
+    renderer.setScissorTest(true)
+    renderer.setScissor(size[0] * cut, 0, size[0], size[1])
+    renderer.render(stage.scene, by)
+    renderer.setScissorTest(false)
   }
   orbit.addEventListener('change', redraw)
 
@@ -240,7 +257,7 @@ export function createView() {
     const step = way('ArrowUp', 'ArrowDown') * passed * 1.6
     const [nx, nz] = [x + Math.sin(facing) * step, z + Math.cos(facing) * step]
     // Someone who walks into a wall at an angle slides along it.
-    const spot = ([[nx, nz], [nx, z], [x, nz]] as [number, number][]).find((at) => around!.isFree(at)) ?? [x, z]
+    const spot = ([[nx, nz], [nx, z], [x, nz]] as [number, number][]).find((at) => guide().isFree(at)) ?? [x, z]
     put([...spot, facing])
   }
 
@@ -290,15 +307,15 @@ export function createView() {
     if (!stage || !home) return
     const { left, top, width, height } = canvas.getBoundingClientRect()
     ray.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), camera)
-    const hit = ray.intersectObjects(stage.meshes, false)[0]?.point
+    const hit = ray.intersectObjects(stage.meshes(), false)[0]?.point
     if (!hit) return
     if (moment.place === 'above') {
       const room = home.house.spaces.findIndex(({ box }) => isIn(box, hit.x, hit.z))
-      if (room >= 0) goTo(around!.view(room))
+      if (room >= 0) goTo(guide().view(room))
       return
     }
     stop()
-    const way = around!.way([moment.pose![0], moment.pose![1]], [hit.x, hit.z])
+    const way = guide().way([moment.pose![0], moment.pose![1]], [hit.x, hit.z])
     if (way && way.length > 2) follow(way)
   }
 
@@ -318,33 +335,66 @@ export function createView() {
     redraw()
   }
 
-  // The daylight of a house in one style takes a second or two, so it's worked out aside and kept.
-  const workers = new Set<Worker>()
-  const lights = new Map<string, Promise<Light>>()
-  const forget = () => {
-    for (const worker of workers) worker.terminate()
-    workers.clear()
-    lights.clear()
+  // Rooms whose furniture stays the same keep their parts, and with them their light.
+  let covered: { house: House; kit?: Kit; base: Part[]; rooms: Map<Piece[], Part[]> } | undefined
+  function partsOf({ house, furniture }: Home, kit?: Kit) {
+    const old = covered?.house === house && covered.kit === kit ? covered : undefined
+    const rooms = furniture.map((pieces, room) => [pieces, old?.rooms.get(pieces) ?? (kit ? pack(coverFurniture(house, room, pieces, kit)) : [])] as const)
+    covered = { house, kit, base: old?.base ?? pack(coverHouse(house)), rooms: new Map(rooms) }
+    return [...covered.base, ...rooms.flatMap(([, parts]) => parts)]
   }
-  let groups: Points[] = []
-  function lightIn(style: Look) {
-    const known = lights.get(style.id)
-    if (known) return known
-    const { house, furniture } = home!
-    const light = new Promise<Light>((done, failed) => {
-      const worker = new Worker(new URL('./light.worker.ts', import.meta.url), { type: 'module' })
-      workers.add(worker)
-      worker.onmessage = ({ data }) => {
-        done(data)
+
+  // The daylight of a house in one style takes a second or two, so it's worked out aside and kept.
+  const lights = new Map<string, { home: Home; light: Daylight }>()
+  const working = new Map<string, { home: Home; light: Promise<Daylight | undefined>; worker: Worker }>()
+  function lightIn(style: Look, next: Home, parts: Part[]) {
+    const [known, busy] = [lights.get(style.id), working.get(style.id)]
+    if (known?.home === next) return known.light
+    if (busy?.home === next) return busy.light
+    busy?.worker.terminate()
+    const { house, furniture } = next
+    const old = known?.home.house === house ? known : undefined
+    const changed = furniture.flatMap((pieces, room) => (pieces === old?.home.furniture[room] ? [] : [room]))
+    const places = parts.filter((part) => !old?.light.on.has(part) || covered!.base.includes(part))
+    const worker = new Worker(new URL('./light.worker.ts', import.meta.url), { type: 'module' })
+    const light = new Promise<Daylight | undefined>((done) => {
+      worker.onmessage = ({ data: { daylight, ...rest } }: MessageEvent<Light>) => {
+        const on = new Map(parts.map((part) => [part, places.includes(part) ? new BufferAttribute(daylight[places.indexOf(part)], 3) : old!.light.on.get(part)!]))
+        lights.set(style.id, { home: next, light: { ...rest, on } })
+        done(lights.get(style.id)!.light)
+        working.delete(style.id)
         worker.terminate()
-        workers.delete(worker)
       }
-      worker.onerror = () => failed(new Error('The daylight could not be worked out'))
-      const floors = house.spaces.map(({ kind }) => shineOf(style.colours[floorOf(kind)]))
-      worker.postMessage([house, blockersOf(house, furniture), floors, shineOf(style.colours.wall), groups])
+      worker.onerror = () => done(undefined) // without it the rooms are evenly lit
     })
-    lights.set(style.id, light)
+    const floors = house.spaces.map(({ kind }) => shineOf(style.colours[floorOf(kind)]))
+    const again = old && { rooms: changed, daylight: places.map((part) => old.light.on.get(part)?.array) }
+    worker.postMessage([house, blockersOf(house, furniture), floors, shineOf(style.colours.wall), places, again])
+    working.set(style.id, { home: next, light, worker })
     return light
+  }
+
+  let settling = 0
+  /** Works out the light of the styles in sight, and then shows it together with the furniture it was made for. */
+  async function settle() {
+    const call = ++settling
+    const { home: next, parts } = wanted!
+    update({ lighting: true })
+    const [light, second] = await Promise.all([main, other].map((one) => one && lightIn(one.look, next, parts)))
+    if (call !== settling) return
+    if (next !== home) {
+      stage!.fill(parts)
+      home = next
+      around = undefined
+      // Someone who'd now stand in a sofa steps aside.
+      const [room] = moment.pose && !act && !guide().isFree([moment.pose[0], moment.pose[1]]) ? next.house.spaces.flatMap(({ box }, i) => (isIn(box, moment.pose![0], moment.pose![1]) ? [i] : [])) : []
+      if (room !== undefined) put(guide().view(room))
+    }
+    main!.light = light
+    if (other) other.light = second
+    renderer.shadowMap.needsUpdate = true
+    redraw()
+    update({ lighting: false, shown: { home, look: main!.look } })
   }
 
   // A phone can take the graphics away from a page in the background. Most of it comes back by itself.
@@ -360,6 +410,18 @@ export function createView() {
     (kit ??= fetch(`${import.meta.env.BASE_URL}furniture/kit.glb`)
       .then(async (answer) => readKit(await answer.arrayBuffer()))
       .catch(() => (kit = undefined))) // without furniture there's still a house
+
+  function resize(width: number, height: number) {
+    if (!width || !height) return
+    size = [width, height]
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    renderer.setSize(width, height, false)
+    camera.aspect = width / height
+    setAngle(moment.place === 'above' ? fromAbove : angleOf(camera.aspect))
+    if (!act) growTo(1) // a film can have been stopped halfway up
+    if (home && moment.place === 'above' && !turned && !act) lookDown(outlook())
+    draw() // a resized canvas is empty, and waiting for the next frame would flicker
+  }
 
   let calls = 0
   return {
@@ -377,38 +439,45 @@ export function createView() {
       update({ lighting: true })
       const [models] = await Promise.all([loadKit(), plan.image.decode()])
       if (call !== calls) return
-      if (next !== home) {
-        const [fresh, rebuilt] = [plan !== paper, next.house !== home?.house]
+      const parts = partsOf(next, models)
+      wanted = { home: next, parts }
+      main = { look: style, light: main?.light }
+      if (next.house !== home?.house) {
+        const fresh = plan !== paper
         home = next
         paper = plan
-        around = explorer(next.house, next.furniture)
-        forget()
-        const surfaces = coverHouse(next.house)
-        if (models) coverFurniture(surfaces, next.house, next.furniture, models)
-        groups = Object.values(surfaces).map(({ sample, normal, room, piece, index }) => ({ sample, normal, room, piece, index }))
+        around = undefined
+        for (const { worker } of working.values()) worker.terminate()
+        working.clear()
+        lights.clear()
+        main.light = undefined
         stage?.dispose()
-        stage = buildStage(props, next.house, surfaces, style, plan)
-        if (rebuilt) {
-          act = undefined
-          turned = false
-          orbit.enabled = true
-          const { xs, zs } = next.house
-          orbit.maxDistance = 5 * Math.max(xs[xs.length - 1] - xs[0], zs[zs.length - 1] - zs[0])
-          setAngle(fromAbove)
-          update({ place: 'above', playing: false, pose: undefined })
-          if (fresh) glide(1.8, rise)
-          else lookDown(outlook())
-        }
+        stage = buildStage(props, next.house, plan)
+        stage.fill(parts)
+        act = undefined
+        turned = false
+        orbit.enabled = true
+        const { xs, zs } = next.house
+        orbit.maxDistance = 5 * Math.max(xs[xs.length - 1] - xs[0], zs[zs.length - 1] - zs[0])
+        setAngle(fromAbove)
+        renderer.shadowMap.needsUpdate = true
+        update({ house: next.house, place: 'above', playing: false, pose: undefined })
+        if (fresh) glide(1.8, rise)
+        else lookDown(outlook())
       }
-      stage!.setLook(style)
       redraw()
-      update({}) // there's something to see now
-      const light = await lightIn(style).catch(() => undefined) // without it the rooms are evenly lit
-      if (call !== calls) return
-      if (light) stage!.setLight(light)
-      renderer.shadowMap.needsUpdate = true
+      return settle()
+    },
+
+    /** Shows a second style to the right of a line, which lies at a part of the width. */
+    compare(style?: Look) {
+      other = style && { look: style, light: style.id === other?.look.id ? other.light : undefined }
       redraw()
-      update({ lighting: false })
+      if (wanted) settle()
+    },
+    divide(at: number) {
+      cut = at
+      redraw()
     },
 
     setWalk(next: Walk) {
@@ -456,6 +525,37 @@ export function createView() {
       glide(1.5, up, () => (orbit.enabled = true))
     },
 
+    /** Goes to where a room looks best from. */
+    visit(room: number) {
+      if (!home) return
+      if (moment.place === 'above' && !act) overview = camera.position.clone()
+      stop()
+      orbit.enabled = false
+      tilt = usualTilt
+      update({ place: 'inside' })
+      put(guide().view(room))
+      redraw()
+    },
+
+    /**
+     * Draws pictures at a size of their own: of rooms, from where they look best, or of what's in sight when there's no room.
+     * `use` has to copy each of them at once, because the next thing drawn replaces it.
+     */
+    snap(rooms: (number | undefined)[], width: number, height: number, use: (picture: HTMLCanvasElement, pose: Pose, room?: number) => void) {
+      if (!stage || !rooms.length) return
+      renderer.setDrawingBufferSize(width, height, 1)
+      lens.aspect = width / height
+      setAngle(angleOf(lens.aspect), lens)
+      growTo(1)
+      for (const room of rooms) {
+        const pose = room === undefined ? moment.pose! : guide().view(room)
+        stand(lens, pose, room === undefined ? tilt : undefined)
+        draw(lens)
+        use(canvas, pose, room)
+      }
+      resize(size[0], size[1])
+    },
+
     /** Draws one frame of a film at a size of its own. Copy it at once, because the next thing drawn replaces it. */
     take(film: Walk, frame: number, width: number, height: number, bare = false) {
       if (!stage) return canvas
@@ -480,15 +580,6 @@ export function createView() {
       return canvas
     },
 
-    resize(width: number, height: number) {
-      if (!width || !height) return
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
-      renderer.setSize(width, height, false)
-      camera.aspect = width / height
-      setAngle(moment.place === 'above' ? fromAbove : angleOf(camera.aspect))
-      if (!act) growTo(1) // a film can have been stopped halfway up
-      if (home && moment.place === 'above' && !turned && !act) lookDown(outlook())
-      draw() // a resized canvas is empty, and waiting for the next frame would flicker
-    },
+    resize,
   }
 }

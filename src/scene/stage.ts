@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { ceiling, type House } from './house.ts'
 import { sunlight, type Light } from './light.ts'
 import type { Look } from './looks.ts'
-import type { Surfaces } from './surfaces.ts'
+import type { Part } from './surfaces.ts'
 import { boards, outside, tiles } from './textures.ts'
 
 /** Surfaces take their light from the daylight worked out beforehand. Only the sun itself is added while drawing. */
@@ -45,7 +45,12 @@ export interface Paper {
   height: number
 }
 
-export function buildStage(props: ReturnType<typeof makeProps>, house: House, surfaces: Surfaces, look: Look, { image, width, height }: Paper) {
+/** The light of one style, for every part that was there when it was worked out. */
+export interface Daylight extends Pick<Light, 'sun' | 'lamps'> {
+  on: Map<Part, BufferAttribute>
+}
+
+export function buildStage(props: ReturnType<typeof makeProps>, house: House, { image, width, height }: Paper) {
   const scene = new Scene()
   scene.environment = props.shine
 
@@ -70,21 +75,9 @@ export function buildStage(props: ReturnType<typeof makeProps>, house: House, su
   }
 
   const inside = new Group()
-  const meshes = Object.entries(surfaces).map(([name, { position, normal, uv, index }]) => {
-    const shape = new BufferGeometry()
-    shape.setAttribute('position', new BufferAttribute(new Float32Array(position), 3))
-    shape.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3))
-    shape.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
-    shape.setAttribute('daylight', new BufferAttribute(new Float32Array(position.length).fill(2), 3))
-    shape.setIndex(index)
-    const mesh = new Mesh(shape, material({ color: look.colours[name], ...finish[name] }))
-    mesh.castShadow = name !== 'glass'
-    mesh.receiveShadow = true
-    mesh.name = name
-    inside.add(mesh)
-    return mesh
-  })
   scene.add(inside)
+  const materials = new Map<string, MeshStandardMaterial>()
+  const meshes = new Map<Part, Mesh>()
 
   const [left, right, top, bottom] = [house.xs[0] + 1, house.xs[house.xs.length - 1] - 1, house.zs[0] + 1, house.zs[house.zs.length - 1] - 1]
   const reach = Math.hypot(right - left, bottom - top) / 2 + 1
@@ -117,34 +110,77 @@ export function buildStage(props: ReturnType<typeof makeProps>, house: House, su
   shade.receiveShadow = true
   scene.add(paper, shade)
 
-  const lamps = new Group()
-  const glow = new MeshBasicMaterial({ color: look.colours.lamp })
+  const glow = new MeshBasicMaterial()
   const disc = new CylinderGeometry(0.2, 0.2, 0.05, 32)
-  inside.add(lamps)
+  const lampsOf = new WeakMap<Daylight, Group>()
+  let worn: { look?: Look; light?: Daylight; lamps?: Group } = {}
 
   return {
     scene,
     /** The house without its surroundings. */
     inside,
-    meshes,
+    meshes: () => [...meshes.values()],
+    /** Puts the parts of a home on the stage, and takes away what isn't among them. They're evenly lit until `dress`. */
+    fill(parts: Part[]) {
+      for (const [part, mesh] of meshes) {
+        if (parts.includes(part)) continue
+        inside.remove(mesh)
+        mesh.geometry.dispose()
+        meshes.delete(part)
+      }
+      for (const part of parts) {
+        if (meshes.has(part)) continue
+        const shape = new BufferGeometry()
+        shape.setAttribute('position', new BufferAttribute(part.position, 3))
+        shape.setAttribute('normal', new BufferAttribute(part.normal, 3))
+        shape.setAttribute('uv', new BufferAttribute(part.uv, 2))
+        shape.setAttribute('daylight', new BufferAttribute(new Float32Array(part.position.length).fill(2), 3))
+        shape.setIndex(new BufferAttribute(part.index, 1))
+        if (!materials.has(part.name)) materials.set(part.name, material(finish[part.name] ?? {}))
+        const mesh = new Mesh(shape, materials.get(part.name))
+        mesh.castShadow = part.name !== 'glass'
+        mesh.receiveShadow = true
+        meshes.set(part, mesh)
+        inside.add(mesh)
+      }
+      worn = { lamps: worn.lamps }
+    },
+    /** Gives the house the colours and the light of a style. */
+    dress(look: Look, light?: Daylight) {
+      if (look !== worn.look) {
+        for (const [name, material] of materials) {
+          material.color.set(look.colours[name])
+          const map = look.plain ? null : (finish[name]?.map ?? null)
+          if (material.map !== map) Object.assign(material, { map, needsUpdate: true })
+        }
+        glow.color.set(look.colours.lamp)
+      }
+      if (light && light !== worn.light) {
+        for (const [part, { geometry }] of meshes) {
+          const found = light.on.get(part)
+          if (found) geometry.setAttribute('daylight', found)
+        }
+        sun.position.set(...light.sun).multiplyScalar(30)
+        sun.intensity = 1
+        let lamps = lampsOf.get(light)
+        if (!lamps) {
+          lampsOf.set(light, (lamps = new Group()))
+          for (const [x, z] of light.lamps) {
+            const lamp = new Mesh(disc, glow)
+            lamp.position.set(x, ceiling - 0.025, z)
+            lamps.add(lamp)
+          }
+        }
+        if (worn.lamps) inside.remove(worn.lamps)
+        inside.add(lamps)
+        worn.lamps = lamps
+      }
+      worn = { ...worn, look, light: light ?? worn.light }
+    },
     /** Standing in the house there's a garden around it. From above, the plan itself lies under it. */
     goInside(within: boolean) {
       scene.background = within ? props.garden : null
       shade.visible = paper.visible = !within
-    },
-    setLight({ sun: towards, daylight, lamps: spots }: Light) {
-      sun.position.set(...towards).multiplyScalar(30)
-      sun.intensity = 1
-      meshes.forEach(({ geometry }, i) => geometry.setAttribute('daylight', new BufferAttribute(daylight[i], 3)))
-      lamps.clear()
-      for (const [x, z] of spots) {
-        const lamp = new Mesh(disc, glow)
-        lamp.position.set(x, ceiling - 0.025, z)
-        lamps.add(lamp)
-      }
-    },
-    setLook(next: Look) {
-      for (const { name, material } of meshes) material.color.set(next.colours[name])
     },
     dispose() {
       scene.traverse((one) => {

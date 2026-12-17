@@ -220,9 +220,8 @@ export function CheckStep({ project, stage, unit, saving, onStage, onUnit, onPoi
 
       <p className="note">
         {saving && 'Your work is saved on this device as you go. '}
-        The Rooms step is still being built.{' '}
-        <a href="https://github.com/felixparejapmdit/PlanFlow/blob/main/docs/PLAN.md" target="_blank" rel="noreferrer">
-          See what's planned
+        <a href="https://github.com/felixparejapmdit/PlanFlow" target="_blank" rel="noreferrer">
+          About PlanFlow
         </a>
       </p>
     </section>

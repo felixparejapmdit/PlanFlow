@@ -86,7 +86,7 @@ export function WalkStep({ project, plan, house, view, walk, stops, onWalk, onNe
                 ) : (
                   <span>
                     {name}
-                    <span className="warning">No way in. Add a door or gap in Check.</span>
+                    <span className="warning">No way in. Add a door or gap in Check, or clear the way in Style.</span>
                   </span>
                 )}
                 <button type="button" className="quiet" disabled={!index} onClick={() => move(index, index - 1)} aria-label={`Visit ${name} earlier`}>
@@ -124,7 +124,7 @@ export function WalkStep({ project, plan, house, view, walk, stops, onWalk, onNe
       )}
       <p role="status">{message}</p>
       <button type="button" className="button main" onClick={onNext}>
-        Save it as a video
+        Style the rooms
       </button>
     </section>
   )

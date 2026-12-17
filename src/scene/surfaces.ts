@@ -16,6 +16,21 @@ export interface Surface {
 /** One surface for every material, by its name in the styles. */
 export type Surfaces = Record<string, Surface>
 
+/** A finished surface, in the form that the graphics card and the daylight worker take. */
+export type Part = { name: string; index: Uint32Array } & Record<Exclude<keyof Surface, 'index'>, Float32Array>
+
+export const pack = (surfaces: Surfaces): Part[] =>
+  Object.entries(surfaces).map(([name, { index, position, normal, uv, sample, room, piece }]) => ({
+    name,
+    index: new Uint32Array(index),
+    position: new Float32Array(position),
+    normal: new Float32Array(normal),
+    uv: new Float32Array(uv),
+    sample: new Float32Array(sample),
+    room: new Float32Array(room),
+    piece: new Float32Array(piece),
+  }))
+
 /** Floors that get wet are tiled, the others are wood. */
 export const floorOf = (kind: Kind): 'boards' | 'tiles' => (['bathroom', 'kitchen', 'laundry'].includes(kind) ? 'tiles' : 'boards')
 

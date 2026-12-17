@@ -5,6 +5,8 @@ export interface Look {
   id: string
   name: string
   colours: Record<string, string>
+  /** Without the patterns of boards and tiles. */
+  plain?: boolean
 }
 
 const everywhere = { cap: '#4a5357', plant: '#5f8150', screen: '#15181a', mirror: '#cfd6d8', glass: '#cfdcdc', lamp: '#fff1d6', ceramic: '#f6f5f2' }
@@ -47,6 +49,15 @@ export const looks: Look[] = [
     },
   },
 ]
+const white = { ...everywhere, plant: '#e2e1dc', screen: '#b9b9b5', boards: '#e0deda', tiles: '#e0deda', wall: '#eeede9', outer: '#eeede9', ceiling: '#f4f3f0' }
+looks.push({
+  id: 'plain',
+  name: 'Plain',
+  plain: true,
+  colours: Object.fromEntries(Object.keys(looks[0].colours).map((part) => [part, white[part as keyof typeof white] ?? '#e8e7e2'])),
+})
+
+export const lookOf = (id?: string) => looks.find((look) => look.id === id) ?? looks[0]
 
 /** How much of each colour of light a surface gives back. It's kept paler than the surface, as a camera would balance it. */
 export const shineOf = (colour: string) => {

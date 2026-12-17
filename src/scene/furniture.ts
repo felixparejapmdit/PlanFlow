@@ -304,6 +304,65 @@ function furnishRoom(house: House, { box, kind }: Space): Piece[] {
   }
 }
 
+/** What people can put in a room, and what it's called. Lamps, books and the like come along with what they stand on. */
+export const names: Partial<Record<Model, string>> = {
+  armchair: 'Armchair', bath: 'Bath', bench: 'Bench', bookcase: 'Bookcase', chair: 'Chair', coatRack: 'Coat rack', coffeeTable: 'Coffee table', cooker: 'Cooker',
+  desk: 'Desk', deskChair: 'Desk chair', table: 'Dining table', bedDouble: 'Double bed', dryer: 'Dryer', floorLamp: 'Floor lamp', fridge: 'Fridge',
+  counter: 'Kitchen cupboard', counterDrawers: 'Kitchen drawers', counterSink: 'Kitchen sink', televisionCabinet: 'Low cabinet', bedside: 'Night table', plant: 'Plant',
+  rugRound: 'Round rug', tableRound: 'Round table', rug: 'Rug', shower: 'Shower', sideTable: 'Side table', bedSingle: 'Single bed', sofa: 'Sofa', television: 'Television',
+  toilet: 'Toilet', wardrobe: 'Wardrobe', sink: 'Washbasin', washer: 'Washing machine',
+}
+
+type Size = [wide: number, deep: number]
+export const centimetres = (metres: number) => Math.round(metres * 100) / 100
+
+/** A piece with everything on and above it, such as a lamp on a table or a cupboard over a sink. */
+const stackOf = (pieces: Piece[], base: Piece) => {
+  if (base.model.startsWith('rug')) return [base]
+  const [left, , top, right, , bottom] = spaceOf(base)
+  return pieces.filter(({ x, y, z }) => y > 0 && x > left && x < right && z > top && z < bottom).concat(base)
+}
+
+/** Puts a piece somewhere else in a room of a certain size, between its walls, with everything on it. */
+export function movePiece(pieces: Piece[], base: Piece, [x, z]: [number, number], [wide, deep]: Size, quarters = 0): Piece[] {
+  const turn = (base.turn + quarters) % 4
+  const [left, , top] = spaceOf({ ...base, x: 0, z: 0, turn })
+  const within = (at: number, most: number) => Math.max(-Math.max(0, most), Math.min(Math.max(0, most), at))
+  const to = [within(x, wide / 2 + left), within(z, deep / 2 + top)]
+  if (to[0] === base.x && to[1] === base.z && !quarters) return pieces
+  const stack = stackOf(pieces, base)
+  return pieces.map((one) => {
+    if (!stack.includes(one)) return one
+    let [dx, dz] = [one.x - base.x, one.z - base.z]
+    for (let n = 0; n < quarters; n++) [dx, dz] = [dz, -dx]
+    return { ...one, x: to[0] + dx, z: to[1] + dz, turn: (one.turn + quarters) % 4 }
+  })
+}
+
+export const removePiece = (pieces: Piece[], base: Piece) => {
+  const stack = stackOf(pieces, base)
+  return pieces.filter((one) => !stack.includes(one))
+}
+
+/** Adds a piece as close to the middle of the room as there's space for it. */
+export function addPiece(pieces: Piece[], model: Model, [wide, deep]: Size): Piece[] {
+  const base: Piece = { model: model === 'television' ? 'televisionCabinet' : model, x: 0, y: 0, z: 0, turn: 0 }
+  const taken = pieces.filter(({ model }) => !model.startsWith('rug')).map(spaceOf)
+  const spots = []
+  for (let x = -wide / 2; x <= wide / 2; x += 0.1) for (let z = -deep / 2; z <= deep / 2; z += 0.1) spots.push([centimetres(x), centimetres(z)])
+  spots.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
+  const free = spots
+    .flatMap(([x, z]) => [0, 1].map((turn) => ({ ...base, x, z, turn })))
+    .find((piece) => {
+      const space = spaceOf(piece)
+      const inside = space[0] >= -wide / 2 && space[2] >= -deep / 2 && space[3] <= wide / 2 && space[5] <= deep / 2
+      return inside && (model.startsWith('rug') || !taken.some((other) => overlaps(space, other)))
+    })
+  const put = free ?? base
+  const on: Piece[] = model === 'television' ? [{ ...put, model, y: sizes.televisionCabinet[1] }] : []
+  return [...pieces, ...on, put]
+}
+
 const overlaps = (a: number[], b: number[]) => [0, 1, 2].every((i) => a[i] < b[i + 3] - 0.005 && a[i + 3] > b[i] + 0.005)
 
 /** Furniture as far as light is concerned: boxes, of which tables and chairs only have a top. */

@@ -35,32 +35,32 @@ export async function readKit(file: ArrayBuffer): Promise<Kit> {
   )
 }
 
-/** Adds the furniture of every room to the surfaces of the house. */
-export function coverFurniture(to: Surfaces, house: House, furniture: Piece[][], kit: Kit) {
-  furniture.forEach((pieces, room) => {
-    const { box } = house.spaces[room]
-    const [midX, midZ] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
-    pieces.forEach(({ model, x, y, z, turn }, i) => {
-      const size = sizes[model]
-      const [cos, sin] = [[1, 0], [0, 1], [-1, 0], [0, -1]][turn]
-      for (const { material, position, normal, index } of kit.get(model) ?? []) {
-        const surface = (to[material] ??= emptySurface())
-        const first = surface.position.length / 3
-        for (let n = 0; n < position.length; n += 3) {
-          const [px, py, pz] = [position[n] * size[0], position[n + 1] * size[1], position[n + 2] * size[2]]
-          let [nx, ny, nz] = [normal[n] / size[0], normal[n + 1] / size[1], normal[n + 2] / size[2]]
-          const long = Math.hypot(nx, ny, nz) || 1
-          ;[nx, ny, nz] = [(cos * nx + sin * nz) / long, ny / long, (cos * nz - sin * nx) / long]
-          const at = [midX + x + cos * px + sin * pz, y + py, midZ + z + cos * pz - sin * px]
-          surface.position.push(...at)
-          surface.normal.push(nx, ny, nz)
-          surface.sample.push(at[0] + nx * 0.02, at[1] + ny * 0.02, at[2] + nz * 0.02)
-          surface.uv.push(0, 0)
-          surface.room.push(room)
-          surface.piece.push(room * 1000 + i)
-        }
-        for (const n of index as Uint16Array) surface.index.push(first + n)
+/** The surfaces of the furniture in one room. */
+export function coverFurniture({ spaces }: House, room: number, pieces: Piece[], kit: Kit) {
+  const surfaces: Surfaces = {}
+  const { box } = spaces[room]
+  const [midX, midZ] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
+  pieces.forEach(({ model, x, y, z, turn }, i) => {
+    const size = sizes[model]
+    const [cos, sin] = [[1, 0], [0, 1], [-1, 0], [0, -1]][turn]
+    for (const { material, position, normal, index } of kit.get(model) ?? []) {
+      const surface = (surfaces[material] ??= emptySurface())
+      const first = surface.position.length / 3
+      for (let n = 0; n < position.length; n += 3) {
+        const [px, py, pz] = [position[n] * size[0], position[n + 1] * size[1], position[n + 2] * size[2]]
+        let [nx, ny, nz] = [normal[n] / size[0], normal[n + 1] / size[1], normal[n + 2] / size[2]]
+        const long = Math.hypot(nx, ny, nz) || 1
+        ;[nx, ny, nz] = [(cos * nx + sin * nz) / long, ny / long, (cos * nz - sin * nx) / long]
+        const at = [midX + x + cos * px + sin * pz, y + py, midZ + z + cos * pz - sin * px]
+        surface.position.push(...at)
+        surface.normal.push(nx, ny, nz)
+        surface.sample.push(at[0] + nx * 0.02, at[1] + ny * 0.02, at[2] + nz * 0.02)
+        surface.uv.push(0, 0)
+        surface.room.push(room)
+        surface.piece.push(room * 1000 + i)
       }
-    })
+      for (const n of index as Uint16Array) surface.index.push(first + n)
+    }
   })
+  return surfaces
 }

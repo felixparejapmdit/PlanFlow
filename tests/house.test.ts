@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 import { fps, planWalk, usualStops, type Stop } from '../src/path/route.ts'
-import { blockersOf, furnish, spaceOf } from '../src/scene/furniture.ts'
+import { addPiece, blockersOf, furnish, movePiece, removePiece, spaceOf } from '../src/scene/furniture.ts'
 import { buildHouse, isIn, isSolid } from '../src/scene/house.ts'
-import { lightHouse } from '../src/scene/light.ts'
+import { lightHouse, type Colour } from '../src/scene/light.ts'
 import { coverHouse } from '../src/scene/surfaces.ts'
 import { labelledPlans, layoutOf } from './labelledPlans.ts'
 
@@ -76,6 +76,43 @@ test('a stop on top of the furniture moves beside it, and a room without a way i
   expect(walk.stops.map(({ index }) => index)).toEqual([0, 2])
   expect(isIn(box, walk.stops[1].x, walk.stops[1].z)).toBe(true)
   expect(Math.hypot(walk.stops[1].x - onBed.at![0], walk.stops[1].z - onBed.at![1])).toBeGreaterThan(0.3)
+})
+
+test('furniture stays between the walls, takes along what stands on it, and gets a free place when it is new', () => {
+  const size: [number, number] = [4, 3]
+  const table = { model: 'sideTable', x: 0, y: 0, z: 0, turn: 0 } as const
+  const lamp = { model: 'tableLamp', x: 0.3, y: 0.78, z: 0.05, turn: 0 } as const
+  const pieces = addPiece([lamp, table], 'sofa', size)
+  expect(movePiece(pieces, table, [0, 0], size)).toBe(pieces) // nothing has changed, so nothing is saved or drawn again
+
+  const [movedLamp, movedTable, sofa] = movePiece(pieces, table, [9, -9], size, 1)
+  expect(movedTable).toMatchObject({ x: 1.825, z: -1, turn: 1 }) // it's a metre wide and 35 cm deep
+  expect(movedLamp).toMatchObject({ x: 1.875, z: -1.3, turn: 1 })
+  expect(sofa).toBe(pieces[2])
+  const [a, b] = [spaceOf(table), spaceOf(sofa)]
+  expect([0, 2].some((i) => a[i + 3] <= b[i] + 0.01 || b[i + 3] <= a[i] + 0.01)).toBe(true)
+  expect(removePiece(pieces, table)).toEqual([sofa])
+})
+
+test('moving a chair changes the light in its own room only', { timeout: 20_000 }, () => {
+  const { house, furniture } = homes[2]
+  const groups = Object.values(coverHouse(house))
+  const light = (pieces: typeof furniture, again?: Parameters<typeof lightHouse>[5]) =>
+    lightHouse(house, blockersOf(house, pieces), house.spaces.map((): Colour => [0.45, 0.32, 0.2]), [0.8, 0.79, 0.76], groups, again)
+  const { box } = house.spaces[0]
+  const moved = furniture.with(0, movePiece(furniture[0], furniture[0].find(({ y }) => !y)!, [0.5, 0.5], [box[2] - box[0], box[3] - box[1]]))
+  const [before, whole] = [light(furniture), light(moved)]
+  const part = light(moved, { rooms: [0], daylight: before.daylight })
+  expect(part.sun).toEqual(before.sun)
+  let changed = 0
+  groups.forEach(({ room }, group) => {
+    const [old, anew, now] = [before, whole, part].map(({ daylight }) => daylight[group])
+    for (let i = 0; i < now.length; i++) {
+      expect(now[i]).toBe(room[Math.floor(i / 3)] === 0 ? anew[i] : old[i])
+      if (now[i] !== old[i]) changed++
+    }
+  })
+  expect(changed).toBeGreaterThan(100)
 })
 
 test('daylight reaches every surface', () => {

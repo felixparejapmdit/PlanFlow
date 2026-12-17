@@ -49,7 +49,15 @@ const spread = Array.from({ length: 72 }, (_, i) => {
   return [out * Math.cos(turn), out * Math.sin(turn), Math.sqrt(1 - out * out)]
 })
 
-export function lightHouse(house: House, blockers: Blocker[], floors: Colour[], wall: Colour, groups: Points[]): Light {
+/** `again` is for when only some rooms have changed: the other places keep the light they had. */
+export function lightHouse(
+  house: House,
+  blockers: Blocker[],
+  floors: Colour[],
+  wall: Colour,
+  groups: Points[],
+  again?: { rooms: number[]; daylight: (Float32Array | undefined)[] },
+): Light {
   const { spaces, holes, xs, ys, zs, area, solid } = house
   const [across, up, down] = [xs.length - 1, ys.length - 1, zs.length - 1]
 
@@ -90,6 +98,7 @@ export function lightHouse(house: House, blockers: Blocker[], floors: Colour[], 
   const [blockX, blockY, blockZ] = [xs, ys, zs].map(byCentimetre)
 
   let [ox, oy, oz, home, own] = [0, 0, 0, 0, -1]
+  let furnished = true
   const standAt = (x: number, y: number, z: number, room: number, piece = -1) => {
     ox = x
     oy = y
@@ -111,7 +120,7 @@ export function lightHouse(house: House, blockers: Blocker[], floors: Colour[], 
     const meetFurniture = () => {
       const [box, piece] = [boxes[room], pieces[room]]
       for (let n = 0; n < piece.length; n++) {
-        if (piece[n] === own) continue
+        if (piece[n] === own || (!furnished && piece[n] >= 0)) continue
         const i = n * 6
         const near = Math.max((box[dx > 0 ? i : i + 3] - ox) * vx, (box[dy > 0 ? i + 1 : i + 4] - oy) * vy, (box[dz > 0 ? i + 2 : i + 5] - oz) * vz, 0)
         if (near >= end) continue
@@ -191,7 +200,9 @@ export function lightHouse(house: House, blockers: Blocker[], floors: Colour[], 
     }
   })
 
-  // The sun stands where it reaches the most floor, since a plan rarely says which way is north.
+  // The sun stands where it reaches the most floor, since a plan rarely says which way is north. Furniture doesn't count,
+  // or the sun could jump when a chair is moved.
+  furnished = false
   const suns = Array.from({ length: 16 }, (_, i): Colour => {
     const [high, around] = [0.62, ((i + 0.3) * Math.PI) / 8]
     return [Math.cos(high) * Math.cos(around), Math.sin(high), Math.cos(high) * Math.sin(around)]
@@ -207,6 +218,7 @@ export function lightHouse(house: House, blockers: Blocker[], floors: Colour[], 
     return sum
   })
   const sun = suns[reach.indexOf(Math.max(...reach))]
+  furnished = true
 
   interface Source {
     at: number[]
@@ -360,13 +372,15 @@ export function lightHouse(house: House, blockers: Blocker[], floors: Colour[], 
   const around = total.map((light) => light.map((value) => value * 0.4))
   const levels = total.map((_, room) => (aim / overall(total, room)) ** 0.75)
 
-  const daylight = groups.map(({ sample, normal, room, piece, index }) => {
+  const daylight = groups.map(({ sample, normal, room, piece, index }, group) => {
+    const old = again?.daylight[group]
+    const keeps = (i: number) => old !== undefined && !again!.rooms.includes(room[i / 3])
     const light = new Float32Array(sample.length)
     const used = new Uint8Array(room.length)
     for (let i = 0; i < index.length; i++) used[index[i]] = 1
     const known = new Map<number, number>() // corners within the same 5 cm that face the same way share their light
     for (let i = 0; i < light.length; i += 3) {
-      if (!used[i / 3]) continue
+      if (!used[i / 3] || keeps(i)) continue
       const here = room[i / 3]
       const [nx, ny, nz] = [normal[i], normal[i + 1], normal[i + 2]]
       let key = here + 1
@@ -394,7 +408,9 @@ export function lightHouse(house: House, blockers: Blocker[], floors: Colour[], 
       })
       for (let c = 0; c < 3; c++) light[i + c] *= levels[here]
     }
-    return evened(light, index)
+    const soft = evened(light, index)
+    for (let i = 0; i < soft.length; i += 3) if (keeps(i)) soft.set(old!.subarray(i, i + 3), i)
+    return soft
   })
   return { sun, lamps: lamps.flat().map(({ at }) => [at[0], at[2]]), daylight }
 }
