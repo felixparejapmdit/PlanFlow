@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { decode } from 'jpeg-js'
@@ -520,4 +521,28 @@ test('a project file opens again as a new plan, which can be renamed and copied'
   await page.getByRole('button', { name: 'Check the rooms' }).click()
   await expect(page.getByText('1 room, all checked')).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Name of room 1' })).toHaveValue('first bedroom')
+})
+
+test('every step passes an accessibility scan, in the light and the dark theme', async ({ page, baseURL }) => {
+  test.setTimeout(240_000)
+  await openTraced(page, baseURL, oneRoom())
+  const found: string[] = []
+  const scan = async (where: string) => {
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+    found.push(...violations.map(({ id, nodes }) => `${where}: ${id} at ${nodes.map(({ target }) => target.join(' ')).join(', ')}`))
+  }
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme })
+    for (const step of ['Plan', 'Check', 'Walk', 'Style', 'Export']) {
+      await page.getByRole('button', { name: step, exact: true }).click()
+      await expect(page.getByRole('heading', { level: 1 }).or(page.getByRole('heading', { level: 2 })).first()).toBeVisible()
+      await scan(`${step}, ${theme}`)
+    }
+    await page.getByRole('button', { name: 'Check', exact: true }).click()
+    for (const stage of ['Doors and windows', 'Size']) {
+      await page.getByRole('button', { name: stage, exact: true }).click()
+      await scan(`${stage}, ${theme}`)
+    }
+  }
+  expect(found).toEqual([])
 })

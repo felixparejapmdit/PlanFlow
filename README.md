@@ -4,9 +4,9 @@ Turn a floor plan into a 3D house you can walk through. PlanFlow is free and ope
 
 **[Open PlanFlow](https://felixparejapmdit.github.io/PlanFlow/)**
 
-This is an early version. It finds the rooms, doors and windows on a plan, and builds the house in 3D with furniture and daylight. You walk through it, choose a style, move the furniture, and save the walk as a video.
+This is version 1.0. It finds the rooms, doors and windows on a plan, and builds the house in 3D with furniture and daylight. You walk through it, choose a style, move the furniture, and save the walk as a video, a 3D file or pictures.
 
-## What works now
+## What it does
 
 - Open a JPG or PNG plan, a photo of one, or one of four sample plans from 1921.
 - Crop, turn and straighten your own picture. A photo taken at an angle is pulled flat.
@@ -50,6 +50,10 @@ It looks for breaks in filled-in walls. On plans with hatched or double-line wal
 PlanFlow has no server, account or tracking. A browser security rule stops the app from contacting any other site, and a test checks it on every change.
 
 Your plans and rooms are kept in your browser's storage, on your device only. The X next to a plan deletes it. Safari [clears saved work](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) after seven days of use without a visit, unless PlanFlow is on your Home Screen. A project file from the Export step keeps a copy that no browser can clear.
+
+## Accessibility
+
+Tapping and the arrow keys can replace every drag, and a list mirrors the stops on the route. Colours come with words, touch targets are at least 44 pixels, and the 3D view jumps instead of gliding when motion is turned down on the device. An automatic scan checks every step in the light and the dark theme on each change.
 
 ## Run it on your computer
 

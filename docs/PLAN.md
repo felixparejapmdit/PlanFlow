@@ -20,7 +20,7 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 | 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
 | 1. Trace | Built. Crop and straighten, rooms, doors and windows, names, real sizes, undo and saving all work. Still to do is the test on ten real plans |
 | 2. Walk | Built. The 3D house, furniture, daylight, both ways to walk and the MP4 video work in Chrome, Edge and Firefox on a computer. Still to try in Safari and on phones |
-| 3. Finish | Under way. Styles, moving furniture, the room gallery, stills, the 3D file, the project file and the Blender script work. Next are the accessibility check and version 1.0 |
+| 3. Finish | Done in version 1.0. Styles, moving furniture, the room gallery, stills, the 3D file, the project file and the Blender script work, and an accessibility scan checks every step. Still to try is the Blender script on Blender 5 |
 | 4. Optional extras | Not started |
 
 All five [first build steps](#5-milestones-and-first-build-steps) are done.
@@ -151,7 +151,7 @@ Phone, Walk step
 - **3D view:** users orbit, lift the ceiling, or tap a room to jump there. The walls rise from the plan once, the only showpiece animation.
 - **Style:** a slider compares two styles, or the plain model with the finished look. Furniture is moved on the plan of its room, and the 3D view follows.
 - **Export:** every frame is laid out like an architect's sheet, with the plan and its route next to the 3D view. The video opens on the bare plan, and the house rises out of it. Progress shows real frame counts with a cancel button. The label and plan are always on. The 3D file and the project file are saved from the same step.
-- **Accessibility:** tapping and arrow keys can replace dragging, and a stop list mirrors the route. Colour always comes with words or an icon, touch targets are at least 44 pixels, and reduced motion is respected.
+- **Accessibility:** tapping and arrow keys can replace dragging, and a stop list mirrors the route. Colour always comes with words or an icon, touch targets are at least 44 pixels, and reduced motion is respected. An axe scan checks every step in both themes on each change. Furniture is drawn to scale, so a tap picks the smallest piece within 12 pixels.
 
 ## 3. Architecture
 
