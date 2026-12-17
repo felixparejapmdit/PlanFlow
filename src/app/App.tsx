@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
-import { placeRoom, type Project, type Room } from '../layout/project.ts'
+import {
+  drawRoom, emptyLayout, placeRoom, roomName, suggest, tapWall, type Layout, type Opening, type Project, type Room,
+} from '../layout/project.ts'
 import { copyPicture, openPlan, type Plan } from '../plan/openPlan.ts'
+import type { Box } from '../plan/findRoom.ts'
 import { samples } from '../plan/samples.ts'
 import { useSaving, type Saved } from '../storage/projects.ts'
-import { CheckStep } from './CheckStep.tsx'
+import { CheckStep, type Stage } from './CheckStep.tsx'
+import { Icon } from './Icon.tsx'
 import { PlanCanvas } from './PlanCanvas.tsx'
 import { PlanStep } from './PlanStep.tsx'
 import { ThemeSwitch } from './ThemeSwitch.tsx'
@@ -41,30 +45,66 @@ interface Props {
 
 export function App({ saved }: Props) {
   const latest = saved?.[0]
-  const [projects, setProjects] = useState<Project[]>(() => [
-    ...(saved ?? []).filter(({ picture }) => typeof picture !== 'string').map((own) => ({ ...own, message: '' })),
-    ...samples.map((sample) => ({ ...sample, rooms: saved?.find(({ id }) => id === sample.id)?.rooms ?? [] })),
-  ])
+  const [projects, setProjects] = useState<Project[]>(() => {
+    const own = (saved ?? []).filter(({ picture }) => typeof picture !== 'string')
+    return [...own, ...samples].map(({ id, name, picture }) => {
+      const { rooms = [], openings = [] } = saved?.find((one) => one.id === id) ?? emptyLayout
+      return { id, name, picture, layout: { rooms, openings }, earlier: [], message: '' }
+    })
+  })
   const [openId, setOpenId] = useState<string | undefined>(latest?.id ?? samples[0].id)
-  const [step, setStep] = useState<'Plan' | 'Check'>(latest?.rooms.length ? 'Check' : 'Plan')
+  const [step, setStep] = useState<'Plan' | 'Check'>(latest?.rooms?.length ? 'Check' : 'Plan')
+  const [stage, setStage] = useState<Stage>('Rooms')
   const [pointed, setPointed] = useState<number>()
   const [unreadable, setUnreadable] = useState(false)
   const { unsaved, erase } = useSaving(projects, saved !== null)
   const project = projects.find(({ id }) => id === openId)
   const { plan, failed } = usePlan(project?.picture)
 
-  const change = (id: string | undefined, next: (project: Project) => Project) =>
+  const update = (id: string | undefined, next: (project: Project) => Project) =>
     setProjects((all) => all.map((one) => (one.id === id ? next(one) : one)))
 
-  const changeRoom = (id: number, part: Partial<Room>, message = '') =>
-    change(openId, (old) => ({
+  /** Changes the open plan. When its layout changes, the one before it can be brought back. */
+  const change = (next: (project: Project) => Project) =>
+    update(openId, (old) => {
+      const after = next(old)
+      return after.layout === old.layout ? after : { ...after, earlier: [...old.earlier, old.layout] }
+    })
+  const changeLayout = (part: (layout: Layout) => Partial<Layout>, message = '') =>
+    change((old) => ({ ...old, message, layout: { ...old.layout, ...part(old.layout) } }))
+  const changeRooms = (part: (room: Room) => Partial<Room>, message?: string) =>
+    changeLayout(({ rooms }) => ({ rooms: rooms.map((room) => ({ ...room, ...part(room) })) }), message)
+  const changeOpenings = (part: (opening: Opening) => Partial<Opening>) =>
+    changeLayout(({ openings }) => ({ openings: openings.map((one) => ({ ...one, ...part(one) })) }))
+
+  const undo = () =>
+    update(openId, ({ earlier, ...old }) => ({
       ...old,
-      message,
-      rooms: old.rooms.map((room) => (room.id === id ? { ...room, ...part } : room)),
+      layout: earlier.at(-1) ?? old.layout,
+      earlier: earlier.slice(0, -1),
+      selected: undefined,
+      message: 'Last change undone.',
     }))
 
+  /** Looks for the doors and windows of rooms that just got new edges. This belongs to the change that came before it. */
+  const findOpenings = async (rooms: Pick<Room, 'id' | 'box'>[]) => {
+    for (const { id, box } of rooms) {
+      const found = (await plan?.findOpenings(box)) ?? []
+      update(openId, (old) =>
+        old.layout.rooms.some((room) => room.box === box) ? { ...old, layout: suggest(old.layout, id, found) } : old,
+      )
+    }
+  }
+
+  const openStage = (next: Stage) => {
+    setStage(next)
+    change((old) => ({ ...old, selected: undefined, message: '' }))
+    if (next === 'Doors and windows' && project && !project.layout.openings.length) findOpenings(project.layout.rooms)
+  }
+
   const choose = (id?: string) => {
-    change(openId, (old) => ({ ...old, message: '' }))
+    change((old) => ({ ...old, selected: undefined, message: '' }))
+    setStage('Rooms')
     setUnreadable(false)
     setOpenId(id)
   }
@@ -74,7 +114,8 @@ export function App({ saved }: Props) {
     try {
       const picture = await copyPicture(file)
       const id = new Date().toISOString()
-      setProjects((all) => [{ id, name: file.name.replace(/\.\w+$/, ''), picture, rooms: [], message: '' }, ...all])
+      const name = file.name.replace(/\.\w+$/, '')
+      setProjects((all) => [{ id, name, picture, layout: emptyLayout, earlier: [], message: '' }, ...all])
       setOpenId(id)
       navigator.storage?.persist?.() // asks the browser not to clear the user's plans when space runs low
     } catch {
@@ -89,16 +130,43 @@ export function App({ saved }: Props) {
     erase(id)
   }
 
-  const tap = async (x: number, y: number) => {
+  const tap = async (x: number, y: number, reach: number) => {
     if (!plan) return
-    change(openId, (old) => ({ ...old, message: 'Looking for the walls around that spot.' }))
+    if (stage === 'Doors and windows') return change((old) => tapWall(old, [x, y], reach))
+    change((old) => ({ ...old, message: 'Looking for the walls around that spot.' }))
     try {
-      const box = await plan.findRoom(x, y)
-      change(openId, (old) => placeRoom(old, [x, y], box))
+      const { box, openings } = await plan.findRoom(x, y)
+      change((old) => placeRoom(old, [x, y], box, openings))
     } catch {
-      change(openId, (old) => ({ ...old, message: "PlanFlow couldn't read this plan. Open it again, or try another picture." }))
+      change((old) => ({ ...old, message: "PlanFlow couldn't read this plan. Open it again, or try another picture." }))
     }
   }
+
+  const reshape = (id: number, box: Box) => {
+    if (stage === 'Doors and windows') {
+      return changeOpenings((one) =>
+        one.id === id ? { from: box[one.side % 2 ? 0 : 1], to: box[one.side % 2 ? 2 : 3], approved: true } : {},
+      )
+    }
+    const name = project?.layout.rooms.find((room) => room.id === id)
+    changeRooms(
+      (room) => (room.id === id ? { box, approved: false } : {}),
+      `${name && roomName(name)} changed. Tick “Edges right” when all four follow the walls.`,
+    )
+    findOpenings([{ id, box }])
+  }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const typing = event.target instanceof HTMLInputElement && event.target.type === 'text'
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z' && !typing) {
+        event.preventDefault()
+        undo()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   return (
     <div className="app">
@@ -140,24 +208,28 @@ export function App({ saved }: Props) {
               key={plan.url}
               plan={plan}
               name={project.name}
-              rooms={project.rooms}
+              layout={project.layout}
+              stage={step === 'Check' ? stage : undefined}
               selected={project.selected}
               pointed={pointed}
-              onTap={step === 'Check' ? tap : undefined}
-              onReshape={(id, box) =>
-                changeRoom(id, { box, approved: false }, `Room ${id} changed. Tick “Edges right” when all four follow the walls.`)
-              }
+              onTap={tap}
+              onReshape={reshape}
             />
+          )}
+          {step === 'Check' && project && project.earlier.length > 0 && (
+            <button type="button" className="button undo" onClick={undo}>
+              <Icon name="undo" />
+              Undo
+            </button>
           )}
           {(failed || unreadable) && (
             <p role="alert" className="failed">
               PlanFlow couldn't open that file. Choose a JPG or PNG picture of a plan.
             </p>
           )}
-          <UpdateNotice />
         </div>
 
-        {step === 'Plan' ? (
+        {step === 'Plan' || !project ? (
           <PlanStep
             projects={projects}
             openId={openId}
@@ -169,23 +241,20 @@ export function App({ saved }: Props) {
           />
         ) : (
           <CheckStep
-            rooms={project?.rooms ?? []}
-            selected={project?.selected}
-            message={project?.message ?? ''}
+            project={project}
+            stage={stage}
             saving={!unsaved}
+            onStage={openStage}
             onPoint={setPointed}
-            onSelect={(selected) => change(openId, (old) => ({ ...old, selected }))}
-            onApprove={(id, approved) => changeRoom(id, { approved })}
-            onRemove={(id) =>
-              change(openId, (old) => ({
-                ...old,
-                rooms: old.rooms.filter((room) => room.id !== id),
-                message: `Room ${id} removed.`,
-              }))
-            }
+            onSelect={(selected) => change((old) => ({ ...old, selected }))}
+            onRooms={changeRooms}
+            onOpenings={changeOpenings}
+            onLayout={changeLayout}
+            onDraw={plan && (() => change((old) => drawRoom(old, plan)))}
           />
         )}
       </main>
+      <UpdateNotice />
     </div>
   )
 }

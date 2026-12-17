@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import jpeg from 'jpeg-js'
 import { expect, test } from 'vitest'
+import { findOpenings } from '../src/plan/findOpenings.ts'
 import { findLines, findRoom, preparePlan, snap, type Box } from '../src/plan/findRoom.ts'
-import { labelledPlans } from './labelledPlans.ts'
+import { labelledOpenings, labelledPlans } from './labelledPlans.ts'
 
 const plans = Object.entries(labelledPlans).map(([name, taps]) => {
   const { width, height, data } = jpeg.decode(readFileSync(`public/samples/${name}.jpg`), { useTArray: true })
@@ -51,6 +52,39 @@ test('an edge dropped near its wall lands on it', () => {
     console.log(`${right} of ${drops} dropped edges land on their wall on a ${screen} pixel wide plan`)
     expect(right / drops).toBeGreaterThan(0.94)
   }
+})
+
+test('most doors and windows on the sample plans are found', () => {
+  let openings = 0
+  let right = 0
+  let extra = 0
+  for (const { name, taps, plan } of plans) {
+    for (const [room, [, , ...truth]] of Object.entries(taps)) {
+      const found = findOpenings(plan, truth.map((edge) => [edge].flat()[0]) as Box).map((one) => {
+        const inside = labelledOpenings[name][room].filter(([side, from, to]) => one.side === side && one.to > from && one.from < to)
+        return { ...one, inside, drawn: inside.reduce((sum, [, from, to]) => sum + to - from, 0) }
+      })
+      for (const label of labelledOpenings[name][room]) {
+        const [side, from, to, kind] = label
+        if (kind === 'either') continue
+        openings++
+        const match = found.some(
+          (one) =>
+            one.inside.includes(label) &&
+            (one.kind === 'window') === (kind === 'window') &&
+            Math.min(one.to, to) - Math.max(one.from, from) >= 0.8 * (to - from) &&
+            one.to - one.from <= 1.35 * one.drawn, // a row of windows may be found as one
+        )
+        if (match) right++
+        else console.log(`${name}, ${room}: no match for the ${kind} from ${from} to ${to} on side ${side}`)
+      }
+      extra += found.filter(({ inside }) => !inside.length).length
+    }
+  }
+  console.log(`${right} of ${openings} doors and windows right, ${extra} found where there is none`)
+  // These too are the scores on the day the test was written.
+  expect(right).toBeGreaterThanOrEqual(119)
+  expect(extra).toBeLessThanOrEqual(5)
 })
 
 test('a tap with no walls around it finds no room', () => {

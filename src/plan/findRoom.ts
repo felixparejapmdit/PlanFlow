@@ -113,12 +113,16 @@ export function preparePlan(gray: ArrayLike<number>, width: number, height: numb
   eachRun(width, height, inkInColumn, (x, from, to) => {
     for (let y = from; y < to; y++) down[y * width + x] = to - from
   })
-  const thickness = new Int32Array(Math.max(4, Math.floor(size / 300) + 1))
+  const thickness = new Int32Array(Math.max(4, Math.ceil(size / 20)))
   for (let i = 0; i < ink.length; i++) {
-    const short = Math.min(across[i], down[i])
-    if (Math.max(across[i], down[i]) > size / 28 && short < thickness.length) thickness[short]++
+    if (Math.max(across[i], down[i]) > size / 28) thickness[Math.min(across[i], down[i])]++ // thicker ones fall outside the list
   }
-  const thin = Math.max(1, thickness.indexOf(Math.max(...thickness))) // how thick this drawing's ordinary lines are
+  const usual = (from: number, to: number) => {
+    const range = thickness.subarray(from, to)
+    return from + range.indexOf(Math.max(...range))
+  }
+  const thin = Math.max(1, usual(0, Math.max(4, Math.floor(size / 300) + 1))) // how thick this drawing's ordinary lines are
+  const wall = usual(Math.ceil(size / 120), thickness.length) // how thick its walls are, if they're filled in
 
   const rows = totals(height, width, inkInRow)
   const columns = totals(width, height, inkInColumn)
@@ -148,7 +152,10 @@ export function preparePlan(gray: ArrayLike<number>, width: number, height: numb
     height,
     size,
     thin,
+    wall,
     reach,
+    gray,
+    ink,
     rows,
     columns,
     closedRows: closed(height, width, columns, (y, x) => isWall(y * width + x)),

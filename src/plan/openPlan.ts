@@ -1,3 +1,4 @@
+import type { FoundOpening } from './findOpenings.ts'
 import type { Box, Line } from './findRoom.ts'
 import type { Question } from './reader.worker.ts'
 
@@ -5,7 +6,8 @@ export interface Plan {
   url: string
   width: number
   height: number
-  findRoom: (x: number, y: number) => Promise<Box | null>
+  findRoom: (x: number, y: number) => Promise<{ box: Box | null; openings: FoundOpening[] }>
+  findOpenings: (box: Box) => Promise<FoundOpening[]>
   findLines: (box: Box, side: number) => Promise<Line[]>
   close: () => void
 }
@@ -62,6 +64,7 @@ export async function openPlan(picture: string | ArrayBuffer): Promise<Plan> {
     width,
     height,
     findRoom: (x, y) => ask([x, y]),
+    findOpenings: (box) => ask({ box }),
     findLines: (box, side) => ask({ box, side }),
     close: () => {
       reader.terminate()

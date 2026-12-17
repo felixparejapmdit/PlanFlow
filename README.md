@@ -4,14 +4,17 @@ Turn a floor plan into a 3D house you can walk through. PlanFlow is free and ope
 
 **[Open PlanFlow](https://felixparejapmdit.github.io/PlanFlow/)**
 
-This is an early version. Today it finds the rooms on a plan. The 3D house, the walk and the video come next.
+This is an early version. Today it finds the rooms, doors and windows on a plan. The 3D house, the walk and the video come next.
 
 ## What works now
 
 - Open a JPG or PNG plan, a photo of one, or one of four sample plans from 1921.
 - Tap once in a room, and PlanFlow finds the walls around it.
 - Drag an edge that is off its wall. It snaps to the nearest wall, and the arrow keys work too.
-- Close the page and come back later. Plans and rooms are saved on your device as you go.
+- Draw a room by hand where a tap finds nothing, and give rooms their names.
+- Check the doors and windows it marked. Tap a mark to change it, or tap a wall to add one.
+- Undo any change.
+- Close the page and come back later. Your work is saved on your device as you go.
 - Install it on a phone or computer, and use it without a connection.
 
 The [full plan](docs/PLAN.md) covers what comes next and why.
@@ -23,7 +26,9 @@ The [full plan](docs/PLAN.md) covers what comes next and why.
 | The four sample plans, 29 rooms | 83% | 93% |
 | 400 clean plans it had never seen, 1,409 rectangular rooms | 74% | 92% |
 
-The sample plans were also used to tune the room finder, so the second row is the fairer one. Colour plans and real phone photos haven't been measured yet.
+The sample plans were also used to tune the room finder, so the second row is the fairer one. Around rooms with the right edges, PlanFlow also found 95% of the doors and windows on the samples, and 87% on 300 clean plans it had never seen.
+
+It looks for breaks in filled-in walls. On plans with hatched or double-line walls, you add the doors and windows yourself. Colour plans and real phone photos haven't been measured yet.
 
 ## Privacy
 
@@ -44,7 +49,7 @@ Then open the address it prints.
 
 | Command | What it does |
 |---|---|
-| `npm test` | Scores the room finder on the sample plans |
+| `npm test` | Scores the room, door and window finders on the sample plans |
 | `npm run build` | Checks the types and builds the site into `dist` |
 | `npx playwright install chromium webkit` | Downloads the two test browsers, needed once |
 | `npm run test:browser` | Builds the site and tests it in the Chrome and Safari engines |

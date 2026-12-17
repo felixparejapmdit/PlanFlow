@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { Project } from '../layout/project.ts'
+import type { Layout, Project } from '../layout/project.ts'
 
-/** What stays on the device for each plan. */
-export type Saved = Pick<Project, 'id' | 'name' | 'picture' | 'rooms'> & { changed: number }
+/** What stays on the device for each plan. Plans saved by an earlier version can lack the newer parts. */
+export type Saved = Pick<Project, 'id' | 'name' | 'picture'> & Partial<Layout> & { changed: number }
 
 /** Opens the device's storage for one action. iPhones can drop a connection that stays open in the background. */
 async function inStorage<Answer>(mode: IDBTransactionMode, act: (projects: IDBObjectStore) => IDBRequest<Answer>) {
@@ -27,22 +27,22 @@ export async function loadProjects() {
   return saved.sort((a, b) => b.changed - a.changed)
 }
 
-const saveProject = ({ id, name, picture, rooms }: Project) =>
-  inStorage('readwrite', (projects) => projects.put({ id, name, picture, rooms, changed: Date.now() } satisfies Saved))
+const saveProject = ({ id, name, picture, layout }: Project) =>
+  inStorage('readwrite', (projects) => projects.put({ id, name, picture, ...layout, changed: Date.now() } satisfies Saved))
 
 /**
- * Saves each plan whenever its rooms change. `unsaved` is true while the device refuses to keep something.
+ * Saves each plan whenever something on it changes. `unsaved` is true while the device refuses to keep something.
  * shortcut: with one plan open in two tabs the last change wins, merge them if people start working that way.
  */
 export function useSaving(projects: Project[], allowed: boolean) {
-  const [stored] = useState(() => new Map(projects.map(({ id, rooms }) => [id, rooms])))
+  const [stored] = useState(() => new Map(projects.map(({ id, layout }) => [id, layout])))
   const [unsaved, setUnsaved] = useState(!allowed)
   const report = (work: Promise<unknown>) => work.then(() => setUnsaved(false), () => setUnsaved(true))
 
   useEffect(() => {
-    const changed = projects.filter(({ id, rooms }) => stored.get(id) !== rooms)
+    const changed = projects.filter(({ id, layout }) => stored.get(id) !== layout)
     if (!allowed || !changed.length) return
-    report(Promise.all(changed.map((one) => saveProject(one).then(() => stored.set(one.id, one.rooms)))))
+    report(Promise.all(changed.map((one) => saveProject(one).then(() => stored.set(one.id, one.layout)))))
   }, [projects])
 
   return { unsaved, erase: (id: string) => report(inStorage('readwrite', (saved) => saved.delete(id))) }

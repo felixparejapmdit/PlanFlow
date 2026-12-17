@@ -95,6 +95,78 @@ test('a tap beside an edge still finds the next room', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '2 rooms, 2 to check' })).toBeVisible()
 })
 
+test('doors and windows are found, corrected and kept', async ({ page }) => {
+  await page.goto('.')
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.127, 0.278)
+  await expect(page.getByText('Room 1 found, with 2 doors and 2 windows')).toBeVisible()
+  await page.getByLabel('Name of room 1').fill('Bedroom')
+  await page.getByRole('button', { name: 'Check the doors and windows' }).click()
+  await expect(page.getByRole('heading', { name: '4 openings, 4 to check' })).toBeVisible()
+
+  await tapPlan(page, 0.11, 0.104) // the window in the top wall
+  const window = page.getByRole('slider', { name: 'Window, Bedroom, top wall, right edge' })
+  const before = await position(window)
+  await window.focus()
+  await page.keyboard.press('Shift+ArrowRight')
+  expect(await position(window)).toBeGreaterThan(before + 1)
+  await expect(page.getByRole('heading', { name: '4 openings, 3 to check' })).toBeVisible()
+
+  await tapPlan(page, 0.11, 0.46) // a blank piece of the bottom wall
+  await expect(page.getByText('Window added')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Kind of opening, Bedroom, bottom wall' }).selectOption('Door')
+  await expect(page.getByRole('slider', { name: 'Door, Bedroom, bottom wall, left edge' })).toBeVisible()
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Doors and windows', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '5 openings, 3 to check' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Kind of opening, Bedroom, bottom wall' })).toHaveValue('door')
+})
+
+test('changes can be undone one by one', async ({ page }) => {
+  await page.goto('.')
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.127, 0.278)
+  await page.getByRole('checkbox', { name: 'Edges right for room 1' }).check()
+  await page.getByRole('button', { name: 'Remove room 1' }).click()
+  await expect(page.getByRole('heading', { name: /room/ })).toHaveCount(1) // only the title of the step
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByRole('heading', { name: '1 room, all checked' })).toBeVisible()
+  await page.keyboard.press('Control+z')
+  await expect(page.getByRole('heading', { name: '1 room, 1 to check' })).toBeVisible()
+  await page.keyboard.press('Control+z')
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeHidden()
+})
+
+test('a room the finder misses can be drawn by hand', async ({ page }) => {
+  await page.goto('.')
+  await page.getByRole('button', { name: 'Check the rooms' }).click()
+  await tapPlan(page, 0.02, 0.3)
+  await expect(page.getByText('No room found there')).toBeVisible()
+  await page.getByRole('button', { name: 'Draw this room by hand' }).click()
+  await expect(page.getByText('Room 1 added')).toBeVisible()
+  await expect(edge(page, 'left')).toBeVisible()
+})
+
+test('a plan saved before doors and windows existed still opens', async ({ page, baseURL }) => {
+  await page.goto('.')
+  await page.evaluate((picture) => {
+    const rooms = [{ id: 1, box: [57, 97, 322, 385], tap: [190, 240], approved: true }]
+    return new Promise((done) => {
+      const opening = indexedDB.open('planflow')
+      opening.onsuccess = () => {
+        const change = opening.result.transaction('projects', 'readwrite')
+        change.objectStore('projects').put({ id: 'radford-bungalow', name: 'Three-bedroom bungalow', picture, rooms, changed: 1 })
+        change.oncomplete = done
+      }
+    })
+  }, new URL('samples/radford-bungalow.jpg', baseURL).pathname)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '1 room, all checked' })).toBeVisible()
+  await page.getByRole('button', { name: 'Check the doors and windows' }).click()
+  await expect(page.getByRole('heading', { name: '4 openings, 4 to check' })).toBeVisible()
+})
+
 test('rooms can be found with the keyboard alone', async ({ page }) => {
   await page.goto('.')
   await page.getByRole('button', { name: 'Check the rooms' }).click()

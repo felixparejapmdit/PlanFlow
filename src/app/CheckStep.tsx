@@ -1,54 +1,168 @@
-import type { Project } from '../layout/project.ts'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { openingName, removeRoom, roomName, type Layout, type Opening, type Project, type Room } from '../layout/project.ts'
 import { Icon } from './Icon.tsx'
 
-interface Props extends Pick<Project, 'rooms' | 'selected' | 'message'> {
+export const stages = ['Rooms', 'Doors and windows'] as const
+export type Stage = (typeof stages)[number]
+
+interface Props {
+  project: Project
+  stage: Stage
   saving: boolean
+  onStage: (stage: Stage) => void
   onPoint: (id?: number) => void
   onSelect: (id: number) => void
-  onApprove: (id: number, approved: boolean) => void
-  onRemove: (id: number) => void
+  onRooms: (part: (room: Room) => Partial<Room>) => void
+  onOpenings: (part: (opening: Opening) => Partial<Opening>) => void
+  onLayout: (part: (layout: Layout) => Partial<Layout>, message?: string) => void
+  onDraw?: () => void
 }
 
-export function CheckStep({ rooms, selected, message, saving, onPoint, onSelect, onApprove, onRemove }: Props) {
-  const unchecked = rooms.filter((room) => !room.approved).length
+const usualNames = ['Living room', 'Dining room', 'Kitchen', 'Bedroom', 'Bathroom', 'Hall', 'Entrance', 'Office', 'Closet', 'Pantry', 'Laundry', 'Porch', 'Garage']
+
+export function CheckStep({ project, stage, saving, onStage, onPoint, onSelect, onRooms, onOpenings, onLayout, onDraw }: Props) {
+  const { layout, selected, message, missed } = project
+  const { rooms, openings } = layout
+
+  /** One line in a list. Pointing at it, or moving into it, shows which spot on the plan it's about. */
+  const row = ({ id, approved }: Room | Opening, name: string, confirm: string, details: ReactNode, onApprove: () => void, onRemove: () => void) => (
+    <Row key={id} selected={selected === id} onPoint={() => onPoint(id)} onSelect={() => selected !== id && onSelect(id)}>
+      {details}
+      <label>
+        <input type="checkbox" checked={approved} onChange={onApprove} />
+        {confirm}
+        <span className="hidden"> for {name}</span>
+      </label>
+      <button type="button" className="quiet" onClick={onRemove} aria-label={`Remove ${name}`}>
+        <Icon name="remove" />
+      </button>
+    </Row>
+  )
+
+  const title = (one: string, many: string, items: (Room | Opening)[], onApproveAll: () => void) => {
+    const unchecked = items.filter((item) => !item.approved).length
+    return (
+      <div className="title">
+        <h2>
+          {items.length === 1 ? `1 ${one}` : `${items.length} ${many}`}
+          {unchecked > 0 ? `, ${unchecked} to check` : ', all checked'}
+        </h2>
+        {unchecked > 1 && (
+          <button type="button" className="link" onClick={onApproveAll}>
+            Tick all
+          </button>
+        )}
+      </div>
+    )
+  }
+
   return (
     <section className="panel">
-      <h1>Tap once in each room</h1>
-      <p>PlanFlow looks for the walls around your tap. If an edge is off its wall, drag it there.</p>
-      <p role="status" className="message">
-        {message}
-      </p>
+      <nav className="stages" aria-label="What to check">
+        {stages.map((name) => (
+          <button key={name} type="button" aria-current={stage === name ? 'step' : undefined} onClick={() => onStage(name)}>
+            {name}
+          </button>
+        ))}
+      </nav>
 
-      {rooms.length > 0 && (
-        <div>
-          <h2>
-            {rooms.length === 1 ? '1 room' : `${rooms.length} rooms`}
-            {unchecked > 0 ? `, ${unchecked} to check` : ', all checked'}
-          </h2>
-          <ul className="rooms" onPointerLeave={() => onPoint()}>
-            {rooms.map(({ id, approved }) => (
-              <li
-                key={id}
-                className={selected === id ? 'selected' : undefined}
-                onPointerEnter={() => onPoint(id)}
-                onClick={() => onSelect(id)}
-                onFocus={() => onSelect(id)}
-              >
-                <span className={`tag${approved ? ' approved' : ''}`} aria-hidden="true">
-                  {id}
-                </span>
-                <span>Room {id}</span>
-                <label>
-                  <input type="checkbox" checked={approved} onChange={(event) => onApprove(id, event.target.checked)} />
-                  Edges right<span className="hidden"> for room {id}</span>
-                </label>
-                <button type="button" className="quiet" onClick={() => onRemove(id)} aria-label={`Remove room ${id}`}>
-                  <Icon name="remove" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {stage === 'Rooms' ? (
+        <>
+          <h1>Tap once in each room</h1>
+          <p>PlanFlow looks for the walls around your tap. If an edge is off its wall, drag it there.</p>
+          <p role="status" className="message">
+            {message}
+          </p>
+          {missed && onDraw && (
+            <button type="button" className="button" onClick={onDraw}>
+              Draw this room by hand
+            </button>
+          )}
+          {rooms.length > 0 && (
+            <div>
+              {title('room', 'rooms', rooms, () => onRooms(() => ({ approved: true })))}
+              <ul className="rows" onPointerLeave={() => onPoint()}>
+                {rooms.map((room) =>
+                  row(
+                    room,
+                    roomName(room),
+                    'Edges right',
+                    <>
+                      <span className={`tag${room.approved ? ' approved' : ''}`} aria-hidden="true">
+                        {room.id}
+                      </span>
+                      <input
+                        key={room.name}
+                        type="text"
+                        list="usual-names"
+                        defaultValue={room.name}
+                        placeholder={`Room ${room.id}`}
+                        aria-label={`Name of room ${room.id}`}
+                        maxLength={40}
+                        onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+                        onBlur={({ target }) => {
+                          const name = target.value.trim() || undefined
+                          if (name !== room.name) onRooms((one) => (one.id === room.id ? { name } : {}))
+                        }}
+                      />
+                    </>,
+                    () => onRooms((one) => (one.id === room.id ? { approved: !one.approved } : {})),
+                    () => onLayout((old) => removeRoom(old, room.id), `${roomName(room)} removed.`),
+                  ),
+                )}
+              </ul>
+              <datalist id="usual-names">
+                {usualNames.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </div>
+          )}
+          <button type="button" className="button main" disabled={!rooms.length} onClick={() => onStage('Doors and windows')}>
+            Check the doors and windows
+          </button>
+        </>
+      ) : (
+        <>
+          <h1>Check the doors and windows</h1>
+          <p>PlanFlow marks where the walls are broken. Tap a mark to change it, or tap a wall to add one it missed.</p>
+          <p role="status" className="message">
+            {message || (!openings.length && 'None yet. Tap a wall next to one of your rooms to add a door or window.')}
+          </p>
+          {openings.length > 0 && (
+            <div>
+              {title('opening', 'openings', openings, () => onOpenings(() => ({ approved: true })))}
+              <ul className="rows" onPointerLeave={() => onPoint()}>
+                {openings.map((opening) => {
+                  const { kind, place } = openingName(layout, opening)
+                  return row(
+                    opening,
+                    `${kind}, ${place}`,
+                    'Right',
+                    <>
+                      <select
+                        value={opening.kind}
+                        aria-label={`Kind of opening, ${place}`}
+                        onChange={(event) =>
+                          onOpenings((one) =>
+                            one.id === opening.id ? { kind: event.target.value as Opening['kind'], approved: true } : {},
+                          )
+                        }
+                      >
+                        <option value="door">Door</option>
+                        <option value="window">Window</option>
+                        <option value="gap">Gap</option>
+                      </select>
+                      <span>{place}</span>
+                    </>,
+                    () => onOpenings((one) => (one.id === opening.id ? { approved: !one.approved } : {})),
+                    () => onLayout((old) => ({ openings: old.openings.filter((one) => one.id !== opening.id) }), `${kind} removed.`),
+                  )
+                })}
+              </ul>
+            </div>
+          )}
+        </>
       )}
 
       <p className="note">
@@ -59,5 +173,24 @@ export function CheckStep({ rooms, selected, message, saving, onPoint, onSelect,
         </a>
       </p>
     </section>
+  )
+}
+
+interface RowProps {
+  selected: boolean
+  onPoint: () => void
+  onSelect: () => void
+  children: ReactNode
+}
+
+function Row({ selected, onPoint, onSelect, children }: RowProps) {
+  const line = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (selected) line.current?.scrollIntoView({ block: 'nearest' }) // it may have been chosen on the plan
+  }, [selected])
+  return (
+    <li ref={line} className={selected ? 'selected' : undefined} onPointerEnter={onPoint} onClick={onSelect} onFocus={onSelect}>
+      {children}
+    </li>
   )
 }

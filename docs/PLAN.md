@@ -18,7 +18,7 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 | Phase | State |
 |---|---|
 | 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
-| 1. Trace | Started. Opening plans, one-tap rooms, dragging edges and saving work. Next are doors and windows, scale, crop and undo |
+| 1. Trace | Nearly done. Rooms, doors and windows, names, undo and saving work. Next are real sizes, crop and straighten |
 | 2. Walk | Not started |
 | 3. Finish | Not started |
 | 4. Optional extras | Not started |
@@ -50,6 +50,7 @@ These checks used throwaway scripts on one Windows laptop with a mid-range graph
 | Can simple rules read walls automatically? | No. They failed on plans with hatched walls |
 | Can one tap find a room? | Mostly. On 400 unseen clean plans, 92% of edges were right, and 74% of rectangular rooms were fully right |
 | Does a dragged edge land on its wall? | 96% of the time when dropped within 10 screen pixels, if it prefers walls to thin lines. Snapping to the nearest line of any kind managed 71% on a phone |
+| Can simple rules find the doors and windows? | Mostly. On 300 unseen clean plans, 87% were right around rooms with the right edges. They need filled-in walls |
 | Can the app tell which edges it got wrong? | No. Neither a weak line nor several starting points gave a reliable warning |
 | Can room outlines alone make the 3D house? | Yes. 15 rooms and 22 openings from a 1921 scan became a clean model |
 
@@ -196,7 +197,7 @@ Realistic rendering inside the browser was tried and dropped. It took 102 second
 |---|---|---|
 | 1. Clean up | Straighten, crop, even out shadows, ignore lettering | Sharp enough to trace |
 | 2. Find rooms | Bridge the doorways, then grow a box from each tap until it meets long lines | User approves the edges |
-| 3. Find openings | Look along walls for gaps, door arcs and window lines | User confirms each one |
+| 3. Find openings | Look for breaks in filled-in walls. Lines running along a break make it a window | User confirms each one |
 | 4. Set scale | Use one known length | Set, or marked approximate |
 | 5. Build 3D | Cut rooms and openings, add floors, furniture and lights | No unexplained gaps |
 | 6. Plan the walk | Work out one camera position per frame | Clear of walls and furniture |
