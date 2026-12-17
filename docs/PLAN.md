@@ -19,7 +19,7 @@ It is a static web app on GitHub Pages that does everything on the user's own de
 |---|---|
 | 0. Foundation | [Live](https://felixparejapmdit.github.io/PlanFlow/). It installs and opens offline in Chrome. Still to try on a real phone |
 | 1. Trace | Built. Crop and straighten, rooms, doors and windows, names, real sizes, undo and saving all work. Still to do is the test on ten real plans |
-| 2. Walk | The 3D house, furniture, daylight, guided walk and free walk work. The video is next |
+| 2. Walk | Built. The 3D house, furniture, daylight, both ways to walk and the MP4 video work in Chrome and Edge on a computer. Still to try in Safari, Firefox and on phones |
 | 3. Finish | Not started |
 | 4. Optional extras | Not started |
 
@@ -45,6 +45,7 @@ These checks used throwaway scripts on one Windows laptop with a mid-range graph
 |---|---|
 | Can the browser export video for free? | Yes. A 20-second 1080 × 1920 MP4 took about 3 seconds |
 | What about a computer without a graphics card? | About 9 minutes at 720 × 1280, or 3 with simpler shading |
+| How long does the finished app take? | 41 seconds for a 60-second video at 1920 × 1080, on a laptop's built-in graphics |
 | Does Blender follow the same camera path? | Yes, on all 480 frames, with the label and plan in the picture |
 | How long does a realistic 20-second Blender video take? | About 13 minutes at 720 × 1280, or 56 at 1080 × 1920 |
 | Can simple rules read walls automatically? | No. They failed on plans with hatched walls |
@@ -148,7 +149,7 @@ Phone, Walk step
 - **Walk:** the line runs through doorways, and dragging a stop updates the camera view live. A section that crosses a wall turns dashed red and offers "Go through the door".
 - **3D view:** users orbit, lift the ceiling, or tap a room to jump there. The walls rise from the plan once, the only showpiece animation.
 - **Rooms:** a slider compares two styles, or the plain model with the finished look.
-- **Export:** progress shows real frame counts with a cancel button. The label and plan are always on.
+- **Export:** every frame is laid out like an architect's sheet, with the plan and its route next to the 3D view. The video opens on the bare plan, and the house rises out of it. Progress shows real frame counts with a cancel button. The label and plan are always on.
 - **Accessibility:** tapping and arrow keys can replace dragging, and a stop list mirrors the route. Colour always comes with words or an icon, touch targets are at least 44 pixels, and reduced motion is respected.
 
 ## 3. Architecture
@@ -191,7 +192,7 @@ Blender script on the user's computer
 2. **There is one camera path.** The view, the MP4 and Blender all use the same position for each frame.
 3. **The label travels with the picture.** In the 3D file it sits on a card fixed to the camera, so Blender shows it too.
 4. **Nothing leaves the device.** A browser security rule blocks requests to other sites, and a test confirms it.
-5. **Slow machines still finish.** Export measures its first frames and switches to simpler shading if needed.
+5. **Slow machines still finish.** Export measures its first frames, and draws the house less sharply if they take too long.
 
 Realistic rendering inside the browser was tried and dropped. It took 102 seconds for a grainy still, against 8 seconds for a clean one in Blender.
 
@@ -243,8 +244,8 @@ Finished files go straight to the user's downloads, so there is no artifact stor
 |---|---|
 | `findRoom` | Turns a tap into a room outline, or says there is no room there |
 | `buildHouse` | Turns the project into the 3D scene |
-| `samplePath` | Gives one camera position per frame |
-| `exportVideo` | Writes the MP4 and reports progress, done, failed or cancelled |
+| `planWalk`, `planFilm` | Give one camera position per frame, for the whole walk or a shorter film |
+| `makeVideo` | Writes the MP4 and reports progress, done, failed or cancelled |
 | `exportModel` | Writes the labelled 3D file with the camera move |
 | `render.py` | Turns that file into a realistic video or stills |
 | `.planflow.json` | Documented project file that other tools can also write |

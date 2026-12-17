@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { ALL_FORMATS, BufferSource, Input } from 'mediabunny'
 import { layoutOf } from './labelledPlans.ts'
 
 /** A spot on the plan, given as a share of its width and height. */
@@ -358,8 +360,8 @@ test('the stops of the walk can be changed, and stay changed', async ({ page, ba
   await expect(stops.nth(6)).toContainText('hall')
 
   const stop = page.getByRole('button', { name: /^Stop 1, living/ })
+  await stop.focus() // which can scroll the page
   const before = await stop.boundingBox()
-  await stop.focus()
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
   await expect(page.getByText('Stop 1 moved.')).toBeVisible()
   expect((await stop.boundingBox())!.y).toBeLessThan(before!.y - 5)
@@ -380,4 +382,48 @@ test('a room without a door says so, and a plan without rooms has no house', asy
   await page.getByText('House with two porches').click()
   await page.getByRole('button', { name: 'Walk', exact: true }).click()
   await expect(page.getByRole('heading', { name: "There's no house yet" })).toBeVisible()
+})
+
+test('the walk becomes a video with the plan and the label in it', async ({ page, baseURL }) => {
+  test.setTimeout(240_000) // computers without a graphics card draw slowly
+  const { rooms, openings } = layoutOf('radford-bungalow')
+  await openTraced(page, baseURL, { rooms: rooms.slice(0, 1), openings: openings.filter(({ room }) => room === 1) })
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await page.getByRole('button', { name: 'Square' }).click()
+  const make = page.getByRole('button', { name: 'Make the video' })
+  if (!(await page.evaluate(() => 'VideoEncoder' in window))) {
+    await expect(page.getByText("This browser can't make videos")).toBeVisible()
+    return expect(make).toBeDisabled()
+  }
+  await expect(make).toBeEnabled({ timeout: 60_000 })
+  await make.click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await make.click()
+  await expect(page.getByText(/^Frame \d+ of \d+/)).toBeVisible()
+  const frames = Number(await page.getByRole('progressbar', { name: 'Making the video' }).getAttribute('max'))
+  const save = page.getByRole('link', { name: 'Save the video' })
+  await expect(save).toBeVisible({ timeout: 200_000 })
+
+  // The corner with the label is white, and the house under it isn't.
+  const colours = await page.getByLabel('The video: Three-bedroom bungalow').evaluate(async (video: HTMLVideoElement) => {
+    while (!video.readyState) await new Promise((done) => setTimeout(done, 50))
+    await new Promise((done) => {
+      video.onseeked = done
+      video.currentTime = 5
+    })
+    const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight)
+    const context = canvas.getContext('2d')!
+    context.drawImage(video, 0, 0)
+    return [[20, 405], [700, 900]].map(([x, y]) => [...context.getImageData((x * canvas.width) / 1080, (y * canvas.height) / 1080, 1, 1).data])
+  })
+  expect(Math.min(...colours[0])).toBeGreaterThan(240)
+  expect(Math.min(...colours[1])).toBeLessThan(235)
+
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
+  expect(download.suggestedFilename()).toBe('Three-bedroom bungalow walkthrough.mp4')
+  const input = new Input({ source: new BufferSource(await readFile(await download.path())), formats: ALL_FORMATS })
+  const track = (await input.getPrimaryVideoTrack())!
+  expect((await track.computePacketStats()).packetCount).toBe(frames)
+  expect(await input.computeDuration()).toBeCloseTo(frames / 30, 1)
+  expect(await input.getMetadataTags()).toMatchObject({ title: 'Three-bedroom bungalow', comment: 'Computer-generated 3D view' })
 })

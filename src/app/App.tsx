@@ -11,6 +11,7 @@ import { useSaving, type Loaded } from '../storage/projects.ts'
 import { useRemembered } from '../storage/useRemembered.ts'
 import { CheckStep, type Stage } from './CheckStep.tsx'
 import { CropCanvas } from './CropCanvas.tsx'
+import { ExportStep } from './ExportStep.tsx'
 import { Icon } from './Icon.tsx'
 import { HouseView } from './HouseView.tsx'
 import { PlanCanvas } from './PlanCanvas.tsx'
@@ -59,7 +60,7 @@ export function App({ saved }: Props) {
     return [...own, ...known].map((one) => ({ ...one, earlier: [], message: '' }))
   })
   const [openId, setOpenId] = useState<string | undefined>(latest?.id ?? samples[0].id)
-  const [step, setStep] = useState<'Plan' | 'Check' | 'Walk'>(latest?.layout.rooms.length ? 'Check' : 'Plan')
+  const [step, setStep] = useState<'Plan' | 'Check' | 'Walk' | 'Export'>(latest?.layout.rooms.length ? 'Check' : 'Plan')
   const [stage, setStage] = useState<Stage>('Rooms')
   const [pointed, setPointed] = useState<number>()
   const [corners, setCorners] = useState<Corner[]>() // while the picture is being cropped
@@ -69,7 +70,8 @@ export function App({ saved }: Props) {
   const { unsaved, erase } = useSaving(projects, saved !== null)
   const project = projects.find(({ id }) => id === openId)
   const { plan, failed } = usePlan(project?.picture)
-  const { view, home, stops, walk } = useHouse(project?.layout, plan, step === 'Walk')
+  const { view, home, stops, walk, paper } = useHouse(project?.layout, plan, step === 'Walk' || step === 'Export')
+  const canUndo = (step === 'Check' || step === 'Walk') && project !== undefined && project.earlier.length > 0
 
   const update = (id: string | undefined, next: (project: Project) => Project) =>
     setProjects((all) => all.map((one) => (one.id === id ? next(one) : one)))
@@ -185,7 +187,7 @@ export function App({ saved }: Props) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const typing = event.target instanceof HTMLInputElement && event.target.type === 'text'
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z' && !typing) {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z' && !typing && canUndo) {
         event.preventDefault()
         undo()
       }
@@ -205,7 +207,7 @@ export function App({ saved }: Props) {
           <ol>
             {steps.map((name) => (
               <li key={name}>
-                {name === 'Plan' || name === 'Check' || name === 'Walk' ? (
+                {name !== 'Rooms' ? (
                   <button type="button" aria-current={step === name ? 'step' : undefined} onClick={() => setStep(name)}>
                     {name}
                   </button>
@@ -228,100 +230,107 @@ export function App({ saved }: Props) {
       </header>
 
       <main>
-        <div className="canvas">
-          {plan && corners && <CropCanvas plan={plan} corners={corners} onMove={setCorners} />}
-          {project && !failed && (working || !plan) && (
-            <p role="status" className="wait">
-              Opening the picture
-            </p>
-          )}
-          {home && view && walk && project && <HouseView view={view} walk={walk} nameOf={(room) => nameIn(project.layout, room)} />}
-          {home && view === undefined && (
-            <p role="status" className="wait">
-              Building the house
-            </p>
-          )}
-          {home && view === null && (
-            <p role="alert" className="failed">
-              This browser can't show 3D. Try another browser, or switch on graphics acceleration in its settings.
-            </p>
-          )}
-          {project && plan && !corners && !working && !home && (
-            <PlanCanvas
-              key={plan.url}
-              plan={plan}
-              name={project.name}
-              layout={project.layout}
-              stage={step === 'Check' ? stage : undefined}
-              unit={unit}
-              selected={project.selected}
-              pointed={pointed}
-              onTap={tap}
-              onReshape={reshape}
-            />
-          )}
-          {step !== 'Plan' && project && project.earlier.length > 0 && (
-            <button type="button" className="button undo" onClick={undo}>
-              <Icon name="undo" />
-              Undo
-            </button>
-          )}
-          {(failed || unreadable) && (
-            <p role="alert" className="failed">
-              PlanFlow couldn't open that file. Choose a JPG or PNG picture of a plan.
-            </p>
-          )}
-        </div>
-
-        {step === 'Plan' || !project ? (
-          <PlanStep
-            projects={projects}
-            openId={openId}
-            plan={working ? undefined : plan}
-            corners={corners}
-            onCorners={setCorners}
-            onStraighten={crop}
-            onChoose={choose}
-            onAdd={add}
-            onRemove={remove}
-            onNext={() => setStep('Check')}
-          />
-        ) : home ? (
-          plan && view && walk && (
-            <WalkStep
-              project={project}
-              plan={plan}
-              house={home.house}
-              view={view}
-              walk={walk}
-              stops={stops!}
-              onWalk={(next, message) => changeLayout(() => ({ walk: next }), message)}
-            />
-          )
-        ) : step === 'Walk' ? (
-          <section className="panel">
-            <h1>There's no house yet</h1>
-            <p>It's built from the rooms on your plan, so tap those first.</p>
-            <button type="button" className="button main" onClick={() => setStep('Check')}>
-              Check the rooms
-            </button>
-          </section>
+        {step === 'Export' && project && home && view && paper ? (
+          <ExportStep name={project.name} home={home} view={view} stops={stops!} paper={paper} />
         ) : (
-          <CheckStep
-            project={project}
-            stage={stage}
-            unit={unit}
-            saving={!unsaved}
-            onStage={openStage}
-            onUnit={setUnit}
-            onPoint={setPointed}
-            onSelect={(selected) => change((old) => ({ ...old, selected }))}
-            onRooms={changeRooms}
-            onOpenings={changeOpenings}
-            onLayout={changeLayout}
-            onDraw={plan && (() => change((old) => drawRoom(old, plan)))}
-            onNext={() => setStep('Walk')}
-          />
+          <>
+            <div className="canvas">
+              {plan && corners && <CropCanvas plan={plan} corners={corners} onMove={setCorners} />}
+              {project && !failed && (working || !plan) && (
+                <p role="status" className="wait">
+                  Opening the picture
+                </p>
+              )}
+              {step === 'Walk' && home && view && walk && project && <HouseView view={view} walk={walk} nameOf={(room) => nameIn(project.layout, room)} />}
+              {home && view === undefined && (
+                <p role="status" className="wait">
+                  Building the house
+                </p>
+              )}
+              {home && view === null && (
+                <p role="alert" className="failed">
+                  This browser can't show 3D. Try another browser, or switch on graphics acceleration in its settings.
+                </p>
+              )}
+              {project && plan && !corners && !working && !home && (
+                <PlanCanvas
+                  key={plan.url}
+                  plan={plan}
+                  name={project.name}
+                  layout={project.layout}
+                  stage={step === 'Check' ? stage : undefined}
+                  unit={unit}
+                  selected={project.selected}
+                  pointed={pointed}
+                  onTap={tap}
+                  onReshape={reshape}
+                />
+              )}
+              {canUndo && (
+                <button type="button" className="button undo" onClick={undo}>
+                  <Icon name="undo" />
+                  Undo
+                </button>
+              )}
+              {(failed || unreadable) && (
+                <p role="alert" className="failed">
+                  PlanFlow couldn't open that file. Choose a JPG or PNG picture of a plan.
+                </p>
+              )}
+            </div>
+
+            {step === 'Plan' || !project ? (
+              <PlanStep
+                projects={projects}
+                openId={openId}
+                plan={working ? undefined : plan}
+                corners={corners}
+                onCorners={setCorners}
+                onStraighten={crop}
+                onChoose={choose}
+                onAdd={add}
+                onRemove={remove}
+                onNext={() => setStep('Check')}
+              />
+            ) : home ? (
+              plan && view && walk && (
+                <WalkStep
+                  project={project}
+                  plan={plan}
+                  house={home.house}
+                  view={view}
+                  walk={walk}
+                  stops={stops!}
+                  onWalk={(next, message) => changeLayout(() => ({ walk: next }), message)}
+                  onNext={() => setStep('Export')}
+                />
+              )
+            ) : step === 'Walk' || step === 'Export' ? (
+              <section className="panel">
+                <h1>There's no house yet</h1>
+                <p>It's built from the rooms on your plan, so tap those first.</p>
+                <button type="button" className="button main" onClick={() => setStep('Check')}>
+                  Check the rooms
+                </button>
+              </section>
+            ) : (
+              <CheckStep
+                project={project}
+                stage={stage}
+                unit={unit}
+                saving={!unsaved}
+                onStage={openStage}
+                onUnit={setUnit}
+                onPoint={setPointed}
+                onSelect={(selected) => change((old) => ({ ...old, selected }))}
+                onRooms={changeRooms}
+                onOpenings={changeOpenings}
+                onLayout={changeLayout}
+                onDraw={plan && (() => change((old) => drawRoom(old, plan)))}
+                onNext={() => setStep('Walk')}
+              />
+            )}
+          </>
         )}
       </main>
       <UpdateNotice />

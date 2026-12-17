@@ -4,7 +4,7 @@ Turn a floor plan into a 3D house you can walk through. PlanFlow is free and ope
 
 **[Open PlanFlow](https://felixparejapmdit.github.io/PlanFlow/)**
 
-This is an early version. Today it finds the rooms, doors and windows on a plan, builds the house in 3D with furniture and daylight, and walks you through it. Saving the walk as a video comes next.
+This is an early version. It finds the rooms, doors and windows on a plan, builds the house in 3D with furniture and daylight, walks you through it, and saves the walk as a video. Choosing a style and moving the furniture come next.
 
 ## What works now
 
@@ -18,9 +18,12 @@ This is an early version. Today it finds the rooms, doors and windows on a plan,
 - Build the house in 3D. Turn it from above, or tap a room to step inside.
 - Play a walk through the rooms. Change the order, drag the stops on the plan, or leave rooms out.
 - Walk around freely. Drag to look, tap the floor to go there, or use the arrow keys.
+- Save the walk as an MP4 video, upright, wide or square, up to 60 seconds long. The original plan and the words "Computer-generated 3D view" are in every frame.
 - Undo any change.
 - Close the page and come back later. Your work is saved on your device as you go.
 - Install it on a phone or computer, and use it without a connection.
+
+Chrome and Edge on a computer are known to make the video. Safari, Firefox and phones are still to be tried, and a browser that can't do it says so.
 
 The [full plan](docs/PLAN.md) covers what comes next and why.
 
@@ -54,7 +57,7 @@ Then open the address it prints.
 
 | Command | What it does |
 |---|---|
-| `npm test` | Scores the finders on the sample plans, and checks the house, furniture, walk and daylight |
+| `npm test` | Scores the finders on the sample plans, and checks the house, furniture, walk, daylight and video layout |
 | `npm run build` | Checks the types and builds the site into `dist` |
 | `npx playwright install chromium webkit` | Downloads the two test browsers, needed once |
 | `npm run test:browser` | Builds the site and tests it in the Chrome and Safari engines |

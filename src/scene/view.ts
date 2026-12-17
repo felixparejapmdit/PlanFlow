@@ -1,12 +1,12 @@
 import { ACESFilmicToneMapping, MathUtils, PCFShadowMap, PerspectiveCamera, Raycaster, Spherical, Vector2, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { explorer, eyes, fps, nearest, turnTo, type Pose, type Walk } from '../path/route.ts'
+import { explorer, eyes, fps, nearest, opening, poseAt, turnTo, type Pose, type Walk } from '../path/route.ts'
 import { blockersOf, type Piece } from './furniture.ts'
 import { ceiling, isIn, type House } from './house.ts'
 import type { Light, Points } from './light.ts'
 import { shineOf, type Look } from './looks.ts'
 import { coverFurniture, readKit, type Kit } from './models.ts'
-import { buildStage, makeProps, makeShine, type Stage } from './stage.ts'
+import { buildStage, makeProps, makeShine, type Paper, type Stage } from './stage.ts'
 import { coverHouse, floorOf } from './surfaces.ts'
 
 export interface Home {
@@ -25,8 +25,12 @@ export interface Moment {
   lighting: boolean
 }
 
+const fromAbove = 45 // degrees
 const usualTilt = -0.07
 const level = 1.2 // radians, as far as one can look up or down
+
+/** Gets going and stops gently. */
+const gently = (part: number) => part * part * (3 - 2 * part)
 
 /** Wide pictures show a room best with a wide angle from side to side, tall ones from top to bottom. */
 export const angleOf = (aspect: number) => MathUtils.clamp(MathUtils.mapLinear(Math.log(aspect), Math.log(9 / 16), Math.log(16 / 9), 78, 58), 58, 78)
@@ -35,13 +39,6 @@ export const angleOf = (aspect: number) => MathUtils.clamp(MathUtils.mapLinear(M
 export function stand(camera: PerspectiveCamera, [x, z, angle]: Pose, tilt = usualTilt) {
   camera.position.set(x, eyes, z)
   camera.rotation.set(tilt, angle + Math.PI, 0, 'YXZ')
-}
-
-export const poseAt = ({ frames }: Walk, frame: number): Pose => {
-  const last = frames.length / 3 - 1
-  const i = Math.min(last, Math.floor(frame))
-  const next = Math.min(last, i + 1)
-  return [0, 1, 2].map((c) => frames[i * 3 + c] + (frames[next * 3 + c] - frames[i * 3 + c]) * (frame - i)) as Pose
 }
 
 export type View = ReturnType<typeof createView>
@@ -55,14 +52,15 @@ export function createView() {
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = 0.85
   const canvas = renderer.domElement
-  const camera = new PerspectiveCamera(45, 1, 0.05, 300)
+  const camera = new PerspectiveCamera(fromAbove, 1, 0.05, 300)
+  const lens = camera.clone() // for films and pictures, so the view stays where it is
   const orbit = new OrbitControls(camera, canvas)
   Object.assign(orbit, { enableDamping: true, enablePan: false, maxPolarAngle: 1.45, minDistance: 3 })
   const props = makeProps(renderer)
   const still = matchMedia('(prefers-reduced-motion: reduce)')
 
   let home: Home | undefined
-  let picture: HTMLImageElement | undefined
+  let paper: Paper | undefined
   let stage: Stage | undefined
   let walk: Walk | undefined
   let expected: number | undefined // the stop to go to when the walk has changed
@@ -71,7 +69,7 @@ export function createView() {
   let overview = new Vector3() // where the camera was before it went inside
   let turned = false // the user has turned the house, so it isn't put back in the middle
 
-  let moment: Moment = { place: 'above', playing: false, frame: 0, lighting: false }
+  let moment: Moment = { place: 'above', playing: false, frame: 0, lighting: true }
   const listeners = new Set<() => void>()
   const update = (part: Partial<Moment>) => {
     moment = { ...moment, ...part }
@@ -102,20 +100,20 @@ export function createView() {
     if (act || keys.size) redraw()
     else last = 0
   }
-  function draw() {
+  function draw(by = camera) {
     if (!stage) return
-    stage.goInside(camera.position.y < ceiling)
-    renderer.render(stage.scene, camera)
+    stage.goInside(by.position.y < ceiling)
+    renderer.render(stage.scene, by)
   }
   orbit.addEventListener('change', redraw)
 
-  /** Moves something from 0 to 1, gently at both ends, or at once for people who prefer less motion. */
+  /** Moves something from 0 to 1, or at once for people who prefer less motion. */
   const glide = (seconds: number, move: (part: number) => void, done?: () => void) => {
     let time = 0
     const step = (passed: number) => {
       time += still.matches ? seconds : passed
       const part = Math.min(1, time / seconds)
-      move(part * part * (3 - 2 * part))
+      move(part)
       if (part < 1) return true
       act = undefined
       done?.()
@@ -124,9 +122,9 @@ export function createView() {
     begin(step)
   }
 
-  const setAngle = (angle: number) => {
-    camera.fov = angle
-    camera.updateProjectionMatrix()
+  const setAngle = (angle: number, to = camera) => {
+    to.fov = angle
+    to.updateProjectionMatrix()
   }
   const put = (pose: Pose) => {
     const angle = angleOf(camera.aspect)
@@ -136,7 +134,7 @@ export function createView() {
   }
 
   /** The place above the house from which all of it is in sight. */
-  function outlook(turn = -0.35, down = 0.62) {
+  function outlook(aspect = camera.aspect, turn = -0.35, down = 0.62) {
     const { xs, zs } = home!.house
     const from = new Vector3().setFromSphericalCoords(1, down, turn)
     const right = new Vector3(0, 1, 0).cross(from).normalize()
@@ -147,52 +145,65 @@ export function createView() {
       for (const y of [0, ceiling]) {
         for (const z of [zs[0] + 1, zs[zs.length - 1] - 1]) {
           const corner = new Vector3(x, y, z)
-          far = Math.max(far, corner.dot(from) + Math.max(Math.abs(corner.dot(up)) / tall, Math.abs(corner.dot(right)) / tall / camera.aspect))
+          far = Math.max(far, corner.dot(from) + Math.max(Math.abs(corner.dot(up)) / tall, Math.abs(corner.dot(right)) / tall / aspect))
         }
       }
     }
-    orbit.maxDistance = far * 2
     return from.multiplyScalar(far)
   }
-  const lookDown = (from: Vector3) => {
-    camera.position.copy(from)
-    camera.lookAt(0, 0, 0)
+  const lookDown = (from: Vector3, by = camera) => {
+    by.position.copy(from)
+    by.lookAt(0, 0, 0)
   }
 
   const growTo = (height: number) => {
-    stage!.inside.scale.y = height
+    if (!stage || stage.inside.scale.y === height) return
+    stage.inside.scale.y = height
     renderer.shadowMap.needsUpdate = true
   }
-  /** The walls rise out of the plan. */
-  function rise() {
-    const [start, end] = [new Spherical().setFromVector3(outlook(0, 0.02)), new Spherical().setFromVector3(outlook())]
+  /** One moment while the walls rise out of the plan, and the camera leans over. */
+  function rise(part: number, by = camera, turn?: number) {
+    const [start, end] = [outlook(by.aspect, 0, 0.02), outlook(by.aspect, turn)].map((at) => new Spherical().setFromVector3(at))
     const at = new Spherical()
-    glide(1.8, (part) => {
-      growTo(Math.max(0.001, part))
-      for (const key of ['radius', 'phi', 'theta'] as const) at[key] = start[key] + (end[key] - start[key]) * part
-      lookDown(new Vector3().setFromSpherical(at))
-    })
+    for (const key of ['radius', 'phi', 'theta'] as const) at[key] = start[key] + (end[key] - start[key]) * gently(part)
+    growTo(Math.max(0.001, gently(part)))
+    lookDown(new Vector3().setFromSpherical(at), by)
   }
 
-  /** Flies to another place and angle. */
-  function fly(seconds: number, aim: () => void, angle: number, done?: () => void) {
+  /** The straight way to another place and angle. `aim` puts the camera there. */
+  function flight(aim: () => void, angle: number) {
     const from = { at: camera.position.clone(), facing: camera.quaternion.clone(), angle: camera.fov }
     aim()
     const to = { at: camera.position.clone(), facing: camera.quaternion.clone() }
-    glide(seconds, (part) => {
-      camera.position.lerpVectors(from.at, to.at, part)
-      camera.quaternion.slerpQuaternions(from.facing, to.facing, part)
-      setAngle(from.angle + (angle - from.angle) * part)
-    }, done)
+    return (part: number) => {
+      camera.position.lerpVectors(from.at, to.at, gently(part))
+      camera.quaternion.slerpQuaternions(from.facing, to.facing, gently(part))
+      setAngle(from.angle + (angle - from.angle) * gently(part))
+    }
+  }
+  /** The way from above into a room. The camera circles down to where it's going to stand, so the house stays in sight. */
+  function descent(from: Vector3, [x, z, angle]: Pose, leaning: number, by = camera) {
+    const start = new Spherical().setFromVector3(from)
+    const turn = nearest(angle + Math.PI, start.theta) - start.theta
+    return (part: number) => {
+      const gone = gently(part)
+      const down = start.phi + (Math.PI / 2 + leaning - start.phi) * gone ** 3
+      by.position.setFromSphericalCoords(start.radius * (1 - gone) ** 2, down, start.theta + turn * gone)
+      by.position.addScaledVector(new Vector3(x, eyes, z), gone)
+      by.rotation.set(down - Math.PI / 2, start.theta + turn * gone, 0, 'YXZ')
+      setAngle(fromAbove + (angleOf(by.aspect) - fromAbove) * gone, by)
+    }
   }
   function goTo(pose: Pose, done?: () => void) {
     const near = moment.place === 'inside' && Math.hypot(camera.position.x - pose[0], camera.position.z - pose[1]) < 0.05
-    if (moment.place === 'above' && !act) overview = camera.position.clone()
-    if (stage?.inside.scale.y !== 1) growTo(1)
+    const above = moment.place === 'above' && !act
+    if (above) overview = camera.position.clone()
+    growTo(1)
     orbit.enabled = false
     tilt = usualTilt
     update({ place: 'inside', pose })
-    fly(near ? 0.4 : 1.2, () => stand(camera, pose), angleOf(camera.aspect), done)
+    if (above) glide(1.5, descent(overview, pose, tilt), done)
+    else glide(near ? 0.4 : 1.2, flight(() => stand(camera, pose), angleOf(camera.aspect)), done)
   }
 
   /** Keeps walking along a line of points 5 cm apart. */
@@ -293,6 +304,7 @@ export function createView() {
 
   function stop() {
     act = undefined
+    growTo(1)
     if (moment.playing) update({ playing: false })
   }
   /** Shows one moment of the guided walk. */
@@ -360,14 +372,15 @@ export function createView() {
     moment: () => moment,
 
     /** Shows a house in a style. The walls rise the first time a plan is shown. */
-    async show(next: Home, style: Look, plan: HTMLImageElement) {
+    async show(next: Home, style: Look, plan: Paper) {
       const call = ++calls
-      const [models] = await Promise.all([loadKit(), plan.decode()])
+      update({ lighting: true })
+      const [models] = await Promise.all([loadKit(), plan.image.decode()])
       if (call !== calls) return
       if (next !== home) {
-        const [fresh, rebuilt] = [plan !== picture, next.house !== home?.house]
+        const [fresh, rebuilt] = [plan !== paper, next.house !== home?.house]
         home = next
-        picture = plan
+        paper = plan
         around = explorer(next.house, next.furniture)
         forget()
         const surfaces = coverHouse(next.house)
@@ -379,15 +392,17 @@ export function createView() {
           act = undefined
           turned = false
           orbit.enabled = true
-          setAngle(45)
+          const { xs, zs } = next.house
+          orbit.maxDistance = 5 * Math.max(xs[xs.length - 1] - xs[0], zs[zs.length - 1] - zs[0])
+          setAngle(fromAbove)
           update({ place: 'above', playing: false, pose: undefined })
-          if (fresh) rise()
+          if (fresh) glide(1.8, rise)
           else lookDown(outlook())
         }
       }
       stage!.setLook(style)
       redraw()
-      update({ lighting: true })
+      update({}) // there's something to see now
       const light = await lightIn(style).catch(() => undefined) // without it the rooms are evenly lit
       if (call !== calls) return
       if (light) stage!.setLight(light)
@@ -435,7 +450,34 @@ export function createView() {
       stop()
       if (!turned) overview = outlook()
       update({ place: 'above', pose: undefined })
-      fly(1.2, () => lookDown(overview), 45, () => (orbit.enabled = true))
+      const [{ x, y, z }, { x: leaning, y: facing }] = [camera.position, camera.rotation]
+      const down = descent(overview, [x, z, facing - Math.PI], leaning)
+      const up = y === eyes ? (part: number) => down(1 - part) : flight(() => lookDown(overview), fromAbove)
+      glide(1.5, up, () => (orbit.enabled = true))
+    },
+
+    /** Draws one frame of a film at a size of its own. Copy it at once, because the next thing drawn replaces it. */
+    take(film: Walk, frame: number, width: number, height: number, bare = false) {
+      if (!stage) return canvas
+      if (canvas.width !== width || canvas.height !== height) renderer.setDrawingBufferSize(width, height, 1)
+      lens.aspect = width / height
+      const seconds = frame / fps
+      const first = poseAt(film, 0)
+      if (frame >= opening) {
+        growTo(1)
+        setAngle(angleOf(lens.aspect), lens)
+        stand(lens, poseAt(film, frame - opening))
+      } else {
+        // The house is seen from the side that the walk starts from, as far as the plan stays easy to recognise.
+        const turn = MathUtils.clamp(nearest(first[2] + Math.PI, 0), -0.8, 0.8)
+        setAngle(fromAbove, lens)
+        rise(MathUtils.clamp((seconds - 0.6) / 1.4, 0, 1), lens, turn)
+        if (seconds > 2) descent(lens.position.clone(), first, usualTilt, lens)((seconds - 2) / (opening / fps - 2))
+      }
+      stage.inside.visible = !bare
+      draw(lens)
+      stage.inside.visible = true
+      return canvas
     },
 
     resize(width: number, height: number) {
@@ -443,7 +485,8 @@ export function createView() {
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
       renderer.setSize(width, height, false)
       camera.aspect = width / height
-      setAngle(moment.place === 'above' ? 45 : angleOf(camera.aspect))
+      setAngle(moment.place === 'above' ? fromAbove : angleOf(camera.aspect))
+      if (!act) growTo(1) // a film can have been stopped halfway up
       if (home && moment.place === 'above' && !turned && !act) lookDown(outlook())
       draw() // a resized canvas is empty, and waiting for the next frame would flicker
     },

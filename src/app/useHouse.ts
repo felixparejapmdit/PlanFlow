@@ -5,6 +5,7 @@ import type { Plan } from '../plan/openPlan.ts'
 import { furnish } from '../scene/furniture.ts'
 import { buildHouse, toHouse } from '../scene/house.ts'
 import { looks } from '../scene/looks.ts'
+import type { Paper } from '../scene/stage.ts'
 import type { Home, View } from '../scene/view.ts'
 
 /** Remembers the last answer, so that going back and forth between the steps doesn't build the same house again. */
@@ -30,7 +31,7 @@ let opening: Promise<View | null> | undefined // one for as long as the page is 
 /** The house of the open plan in 3D, once a step needs it. `view` is null where the browser can't show 3D. */
 export function useHouse(layout: Layout | undefined, plan: Plan | undefined, wanted: boolean) {
   const [view, setView] = useState<View | null>()
-  const [picture, setPicture] = useState<HTMLImageElement>()
+  const [paper, setPaper] = useState<Paper>()
   const home = wanted && layout?.rooms.length ? homeOf(layout.rooms, layout.openings, layout.scale) : undefined
   const stops = home && stopsOf(home, layout!.walk)
   const walk = home && walkOf(home, stops!)
@@ -44,16 +45,16 @@ export function useHouse(layout: Layout | undefined, plan: Plan | undefined, wan
     if (!plan) return
     const image = new Image()
     image.src = plan.url
-    setPicture(image)
+    setPaper({ image, width: plan.width, height: plan.height })
   }, [plan])
   useEffect(() => {
-    if (view && home && picture) view.show(home, looks[0], picture).catch(() => {}) // the plan was closed meanwhile
-  }, [view, home, picture])
+    if (view && home && paper) view.show(home, looks[0], paper).catch(() => {}) // the plan was closed meanwhile
+  }, [view, home, paper])
   useEffect(() => {
     if (view && walk) view.setWalk(walk)
   }, [view, walk])
 
-  return { view, home, stops, walk }
+  return { view, home, stops, walk, paper }
 }
 
 export const useMoment = (view: View) => useSyncExternalStore(view.subscribe, view.moment)

@@ -7,7 +7,10 @@ export type Pose = [x: number, z: number, angle: number]
 
 export const eyes = 1.55
 export const fps = 30
-const longest = 60 // seconds
+export const longest = 60 // seconds
+/** The frames of a film before the walk: the plan, the walls that rise out of it, and the way in. */
+export const opening = 3.5 * fps
+const haste = 1.5 // a shorter film leaves rooms out rather than go faster than this
 const cell = 0.1
 const pace = 1.25 // metres a second
 const ramp = 0.6 // seconds to get up to that pace, and to stop
@@ -28,6 +31,16 @@ export interface Walk {
   line: Spot[]
   /** The stops it gets to. `index` is the place in the list that was asked for, which can have rooms without a way in. */
   stops: { index: number; room: number; x: number; z: number; frame: number }[]
+  /** How many times faster than usual it goes, to be over in time. */
+  speed: number
+}
+
+/** Where the camera is at one moment, which can lie between two frames. */
+export const poseAt = ({ frames }: Walk, frame: number): Pose => {
+  const last = frames.length / 3 - 1
+  const i = Math.min(last, Math.floor(frame))
+  const next = Math.min(last, i + 1)
+  return [0, 1, 2].map((c) => frames[i * 3 + c] + (frames[next * 3 + c] - frames[i * 3 + c]) * (frame - i)) as Pose
 }
 
 /** The floor in squares of 10 cm, each with the distance to the nearest wall or piece of furniture. */
@@ -252,7 +265,7 @@ export function explorer(house: House, furniture: Piece[][]) {
 }
 
 /** Plans the whole walk: one line through the doorways, and the camera for every frame. */
-export function planWalk(house: House, furniture: Piece[][], stops: Stop[]): Walk {
+export function planWalk(house: House, furniture: Piece[][], stops: Stop[], most = longest): Walk {
   const floor = floorOf(house, furniture)
   const door = entrance(house)
   const places = stops.flatMap(({ room: id, at }, index) => {
@@ -264,7 +277,7 @@ export function planWalk(house: House, furniture: Piece[][], stops: Stop[]): Wal
   const line: Spot[] = []
   const path: Pose[] = []
   const reached: Walk['stops'] = []
-  if (!places.length) return { frames: new Float32Array(), line, stops: reached }
+  if (!places.length) return { frames: new Float32Array(), line, stops: reached, speed: 1 }
 
   let here = door?.at ?? places[0].at
   if (!lead(floor, here, places[0].at)) here = places[0].at
@@ -329,17 +342,28 @@ export function planWalk(house: House, furniture: Piece[][], stops: Stop[]): Wal
   }
 
   const seconds = path.length / fps
-  const squeeze = Math.max(1, seconds / longest)
-  const count = Math.floor(path.length / squeeze)
+  const speed = Math.max(1, seconds / most)
+  const count = Math.floor(path.length / speed)
   const calm = softened(path)
   const frames = new Float32Array(count * 3)
   for (let n = 0; n < count; n++) {
-    const i = Math.floor(n * squeeze)
+    const i = Math.floor(n * speed)
     const [now, next] = [calm[i], calm[Math.min(calm.length - 1, i + 1)]]
-    frames.set(now.map((value, c) => value + (next[c] - value) * (n * squeeze - i)), n * 3)
+    frames.set(now.map((value, c) => value + (next[c] - value) * (n * speed - i)), n * 3)
   }
-  for (const stop of reached) stop.frame = Math.min(count - 1, Math.round(stop.frame / squeeze))
-  return { frames, line, stops: reached }
+  for (const stop of reached) stop.frame = Math.min(count - 1, Math.round(stop.frame / speed))
+  return { frames, line, stops: reached, speed }
+}
+
+export const framesOf = ({ frames }: Walk) => opening + frames.length / 3
+
+/** The walk for a film. The longest one shows every stop, and a shorter one as many of the first stops as fit in. */
+export function planFilm(house: House, furniture: Piece[][], stops: Stop[], seconds = longest): Walk {
+  const most = seconds - opening / fps
+  if (seconds === longest) return planWalk(house, furniture, stops, most)
+  const { stops: reached } = planWalk(house, furniture, stops, Infinity)
+  const many = reached.filter(({ frame }) => frame / fps + pause < most * haste).length
+  return planWalk(house, furniture, stops.slice(0, (reached[Math.max(1, many) - 1]?.index ?? 0) + 1), most)
 }
 
 /** The same angle, written so it's less than half a turn away from another one. */

@@ -17,9 +17,10 @@ interface Props {
   /** The rooms the walk was asked to visit, in order. */
   stops: { room: number }[]
   onWalk: (walk: Layout['walk'], message: string) => void
+  onNext: () => void
 }
 
-export function WalkStep({ project, plan, house, view, walk, stops, onWalk }: Props) {
+export function WalkStep({ project, plan, house, view, walk, stops, onWalk, onNext }: Props) {
   const { layout, message } = project
   const { place } = useMoment(view)
   const seconds = Math.round(walk.frames.length / 3 / fps)
@@ -122,6 +123,9 @@ export function WalkStep({ project, plan, house, view, walk, stops, onWalk }: Pr
         </div>
       )}
       <p role="status">{message}</p>
+      <button type="button" className="button main" onClick={onNext}>
+        Save it as a video
+      </button>
     </section>
   )
 }

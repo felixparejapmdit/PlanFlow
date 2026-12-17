@@ -38,7 +38,14 @@ export const makeProps = (renderer: WebGLRenderer) => ({ shine: makeShine(render
 
 export type Stage = ReturnType<typeof buildStage>
 
-export function buildStage(props: ReturnType<typeof makeProps>, house: House, surfaces: Surfaces, look: Look, picture?: HTMLImageElement) {
+/** The picture of a plan, with the size its rooms were measured on. A large picture itself can have more pixels. */
+export interface Paper {
+  image: HTMLImageElement
+  width: number
+  height: number
+}
+
+export function buildStage(props: ReturnType<typeof makeProps>, house: House, surfaces: Surfaces, look: Look, { image, width, height }: Paper) {
   const scene = new Scene()
   scene.environment = props.shine
 
@@ -97,19 +104,13 @@ export function buildStage(props: ReturnType<typeof makeProps>, house: House, su
     roof.scale.set(box[2] - box[0] + 0.1, 1, box[3] - box[1] + 0.1)
     roof.position.set((box[0] + box[2]) / 2, house.ys[house.ys.length - 1] + 0.05, (box[1] + box[3]) / 2)
     roof.castShadow = true
-    scene.add(roof)
+    inside.add(roof)
   }
-  const paper = new Mesh(flat, new MeshBasicMaterial({ color: '#ffffff', toneMapped: false }))
-  if (picture) {
-    const map = new Texture(picture)
-    map.colorSpace = SRGBColorSpace
-    map.anisotropy = 8
-    map.needsUpdate = true
-    paper.material.map = map
-    const { width, height } = picture
-    paper.scale.set(width * house.scale, 1, height * house.scale)
-    paper.position.set((width / 2 - house.middle[0]) * house.scale, -0.02, (height / 2 - house.middle[1]) * house.scale)
-  }
+  const map = new Texture(image)
+  Object.assign(map, { colorSpace: SRGBColorSpace, anisotropy: 8, needsUpdate: true })
+  const paper = new Mesh(flat, new MeshBasicMaterial({ map, toneMapped: false }))
+  paper.scale.set(width * house.scale, 1, height * house.scale)
+  paper.position.set((width / 2 - house.middle[0]) * house.scale, -0.02, (height / 2 - house.middle[1]) * house.scale)
   const shade = new Mesh(flat, new ShadowMaterial({ opacity: 0.28 }))
   shade.scale.set(80, 1, 80)
   shade.position.y = -0.012
@@ -129,8 +130,7 @@ export function buildStage(props: ReturnType<typeof makeProps>, house: House, su
     /** Standing in the house there's a garden around it. From above, the plan itself lies under it. */
     goInside(within: boolean) {
       scene.background = within ? props.garden : null
-      shade.visible = !within
-      paper.visible = !within && picture !== undefined
+      shade.visible = paper.visible = !within
     },
     setLight({ sun: towards, daylight, lamps: spots }: Light) {
       sun.position.set(...towards).multiplyScalar(30)
@@ -155,7 +155,7 @@ export function buildStage(props: ReturnType<typeof makeProps>, house: House, su
       })
       disc.dispose()
       glow.dispose()
-      paper.material.map?.dispose()
+      map.dispose()
       sun.dispose()
     },
   }
